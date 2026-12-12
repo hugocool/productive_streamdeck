@@ -21,4 +21,5 @@ import './streamDeckVisibility.test.mjs';
 import './layers.test.mjs';
 import './macControls.test.mjs';
 import './dictation.test.mjs';
+import './arrangements.test.mjs';
 await run();

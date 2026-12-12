@@ -16,9 +16,10 @@
     "check:deck": "npm run build && node dist/checkDeck.js",
     "install:mac": "bash scripts/install-mac.sh",
     "aerospace:sync": "bash scripts/sync-aerospace.sh",
+    "build:arrangement": "swiftc -O native/arrangement/main.swift -o dist/deck-arrangement",
     "build:controls": "swiftc -O native/controls/main.swift -o dist/deck-controls",
     "build:dictation": "bash native/dictation/build.sh",
-    "build:deck": "npm run build && npm run build:controls && npm run build:dictation",
+    "build:deck": "npm run build && npm run build:controls && npm run build:arrangement && npm run build:dictation",
     "deck": "node dist/standalone.js"
   },
   "keywords": [

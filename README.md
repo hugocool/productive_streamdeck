@@ -17,12 +17,12 @@ npm run build:deck
 npm run deck
 ```
 
-The standalone process drives the USB device locally. It works independently of the HTTP server and task providers. Ctrl+C releases the Deck. Run `npm run build` and `npm run build:controls` separately to use the controls without the speech helper.
+The standalone process drives the USB device locally. It works independently of the HTTP server and task providers. Ctrl+C releases the Deck. To omit the speech helper run `npm run build`, `npm run build:controls` and `npm run build:arrangement` separately.
 
 | Row | Home | Rightmost key |
 | --- | --- | --- |
 | Universal | Talk, Spotlight search, play/pause | System shows volume, mute, EN/NL, transport, brightness and sleep |
-| Work | Up to four saved monitor views | Work shows save buttons beneath the corresponding slots |
+| Work | Four pins in the enrolled trial, otherwise saved views | Work expands to all 15 keys in the trial |
 | App | Browser history and adjacent tabs, editor tabs, or meeting mic and camera | App adds Tabs in Edge and New tab or Find where supported |
 
 Tap a rightmost key to latch its layer. Tap again to return home. Hold for 360 ms or press another command while holding to borrow that layer. Release to return to the previous layer. A green key marks the active layer, tab or view. Unassigned and unsupported keys stay dark. Search uses the macOS Command–Space shortcut and checks that Spotlight has a visible window and keyboard focus in its search field. The shortcut must be enabled and the controller needs Accessibility access. Repeated presses leave a focused search field open. Volume changes by five points per press. On System, Dim and Bright adjust each supported display by one sixteenth of its range, clamped to hardware limits. These keys use the dynamically loaded macOS DisplayServices interface. The available controls depend on the display driver and macOS version. Hold Sleep 2s for two seconds to put the Mac to sleep. Releasing early or changing layers cancels the hold.
@@ -31,7 +31,23 @@ Tap a rightmost key to latch its layer. Tap again to return home. Hold for 360 m
 
 ### Optional AeroSpace trial
 
-Home shows workspaces 1, 2 and 3 and focuses the enrolled VS Code window. Shop shows the three dedicated FF-Shop workspaces, then focuses the first test window. Switch toggles the two views. The green key follows AeroSpace visibility. When a BlockAgent offer is pending the Work key reads Next up. Tap it for Stay, Remind and Stash. Stash accepts the offered switch and keeps the previous windows open. There is no archive or auto-close. The panel and Deck share a single expiring local response token.
+Home shows workspaces 1, 2 and 3 and focuses the enrolled VS Code window. Shop shows the three dedicated FF-Shop workspaces, then focuses the first test window. Previous alternates between the last two arrangements, including unpinned ones. The green key follows AeroSpace visibility. When a BlockAgent offer is pending the Work key reads Next up. Tap it for Stay, Remind and Stash. Stash accepts the offered switch and keeps the previous windows open. There is no archive or auto-close. The panel and Deck share a single expiring local response token.
+
+#### Work on the whole Deck
+
+Tap Work to latch the expanded controls, or hold to borrow them. Return takes you back to the main controls. All 15 keys belong to this layer until you leave. The main view keeps Previous on the fourth key of the top row.
+
+| Row | First four keys | Last key |
+| --- | --- | --- |
+| Top | Four fixed pins | New |
+| Middle | Current and upcoming prepared calendar blocks, four at a time | Return |
+| Bottom | Previous, Save or Save as, Edit, More when needed | Library |
+
+Tap a pin to recall the arrangement. Hold it for 650 ms to change its name, icon or slot. Tap an empty key to create a workspace for that slot. Hold an empty key to move the current pin there. The library lists every saved arrangement, nine per page, including any displaced by a new pin. Hold a library entry to pin or edit it. Selecting Unpinned keeps its windows and its library entry.
+
+**New** opens a Mac dialog with ten icons and a nine-character name. Save current remembers the visible AeroSpace workspace on each display plus the focused window ID and process. Two names for the same live workspaces share their layout. Start empty creates three independent persistent workspaces in the dedicated test profile. A native macOS full-screen Space can stay in front of an empty workspace. The controller leaves it alone. Save updates the focused window for a custom arrangement. Home and Shop offer Save as to preserve the original test identities. Metadata is local to `state/arrangements.json`. This spike does not clone application state or rebuild closed windows.
+
+Amber calendar keys preview the start time and short name. Tap to see the end time, then tap again for the name. The feed covers today's mapped shopping event and prepared briefs. Empty positions remain dark. A live handoff puts the offered block first with a border and shows Stay, Remind and Stash below. Only Stash accepts the switch. Expired and stale preview data is hidden.
 
 This experiment uses Node 22+ and one running session. To provision a test, copy `config/trial-aerospace.toml` to `state/trial-aerospace.toml` and launch AeroSpace with that absolute `--config-path`. The profile floats existing windows. Only assign the three verified test window IDs to FF-Shop-1, FF-Shop-2 and FF-Shop-3 and set their layout to tiling. The numbers follow the display order from left to right. Do not start a second window manager or use global application routing rules.
 
@@ -43,7 +59,7 @@ Save a private `state/edge-trial.json` with these local identities. Never commit
 
 The switcher checks identities, the active profile and monitor assignments. Browser access is read-only. Adding a tab or restarting Edge invalidates Shop. Home can still work independently of the browser. A changed layout, closed Home window or new session needs a fresh enrollment. When a switch fails partway through, the controller attempts to restore the previous workspaces and focus. To leave this mode return Home, remove the private enrollment and restart the controller.
 
-**Work.** While AeroSpace is running, arrange existing workspaces on the monitors. Tap Work and a Save key. Confirm the label in the Mac dialog. Recalling a slot shows those workspaces and restores monitor focus. A slot stores references to live workspaces. Window contents and tiling follow those workspaces. A missing workspace or changed monitor assignment prevents recall. Offline retries the connection. State lives in `state/deck-views.json`. With `DRY_RUN=1 npm run deck`, recall writes the plan and skips changes. Other effects are disabled.
+**Work without an enrolled trial.** While AeroSpace is running, arrange existing workspaces on the monitors. Tap Work and a Save key. Confirm the label in the Mac dialog. Recalling a slot shows those workspaces and restores monitor focus. A slot stores references to live workspaces. Window contents and tiling follow those workspaces. A missing workspace or changed monitor assignment prevents recall. Offline retries the connection. State lives in `state/deck-views.json`. With `DRY_RUN=1 npm run deck`, recall writes the plan and skips changes. Other effects are disabled.
 
 **App.** Bring the app to the front. Edge, Chrome and Safari have browser controls. VS Code has editor navigation. Zoom and Teams expose mic and camera toggles when foregrounded. The helper needs macOS Accessibility permission to post keys. On Edge, tap App then Tabs and grant Automation access if asked. Eight numbered titles appear per page. Tap a title to select it, the page counter to refresh, or Back to leave. Titles are rendered locally. The picker validates the original process, window and tab before selection.
 

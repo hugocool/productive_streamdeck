@@ -27,6 +27,24 @@ if args.count == 2, args[1] == "front" {
     exit(0)
 }
 
+/// Read the native focused window identity without accessing its title or contents.
+/// Native full-screen windows can remain focused while AeroSpace reports no focus.
+if args.count == 2, args[1] == "focused" {
+    typealias WindowNumber = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+    guard let application = front, application.bundleIdentifier != "com.apple.loginwindow",
+          let symbol = dlsym(dlopen(nil, RTLD_NOW), "_AXUIElementGetWindow") else { exit(1) }
+    var item: CFTypeRef?
+    let ax = AXUIElementCreateApplication(application.processIdentifier)
+    AXUIElementSetMessagingTimeout(ax, 0.4)
+    guard AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute as CFString, &item) == .success,
+          let item else { exit(1) }
+    var id: CGWindowID = 0
+    guard unsafeBitCast(symbol, to: WindowNumber.self)(item as! AXUIElement, &id) == .success,
+          id != 0 else { exit(1) }
+    print("{\"window-id\":\(id),\"app-pid\":\(application.processIdentifier)}")
+    exit(0)
+}
+
 guard args.count == 3 else { exit(1) }
 let action = args[1]
 let expected = args[2]

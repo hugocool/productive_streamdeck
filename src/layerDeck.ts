@@ -1,7 +1,8 @@
+import { Arrangements } from './arrangements';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { StreamDeck } from '@elgato-stream-deck/node';
-import { loadTrial, switchTrial, selectedTrial, pendingOffer, answerOffer } from './edgeTrial';
+import { loadTrial, switchTrial, pendingHandoff, answerOffer } from './edgeTrial';
 import { Layers, modifiers, Picker, speechGesture, tabPage } from './core/layers';
 import { SavedViews } from './core/savedViews';
 import { Dictation } from './dictation';
@@ -24,7 +25,10 @@ export class LayerDeck {
   page = 0;
   trial?: Awaited<ReturnType<typeof loadTrial>>;
   showingTrial?: boolean;
+  book?: Arrangements;
+  private held?: { index: number; key: Key; timer: NodeJS.Timeout };
   pending?: string;
+  pendingId?: string;
   volume?: string;
   private clearLevel?: NodeJS.Timeout;
   private audioFeedback?: number;
@@ -65,20 +69,30 @@ export class LayerDeck {
       }
     });
     if (this.trial && this.trial !== 'invalid') {
+      this.book = new Arrangements(this.trial);
+      try {
+        await this.book.load();
+      } catch {
+        this.book = undefined;
+        this.trial = 'invalid';
+        console.error('Workspace file unavailable. Other controls remain enabled.');
+      }
       const refresh = async (): Promise<void> => {
         if (this.working || this.refreshing || this.closed) return;
         this.refreshing = true;
-        const [state, pending] = await Promise.all([selectedTrial().catch(() => undefined), pendingOffer()]);
+        const [, pending] = await Promise.all([this.book!.refresh(), pendingHandoff()]);
         this.refreshing = false;
-        if (!this.working && (state !== this.showingTrial || pending !== this.pending)) {
-          this.showingTrial = state;
-          this.pending = pending;
+        if (!this.working) {
+          this.pending = pending?.token;
+          this.pendingId = pending?.id;
           this.repaint();
         }
       };
-      await refresh();
-      if (this.closed) return;
-      this.checkViews = setInterval(refresh, 2000);
+      if (this.book) {
+        await refresh();
+        if (this.closed) return;
+        this.checkViews = setInterval(refresh, 2000);
+      }
     } else if (!this.trial)
       this.checkViews = setInterval(async () => {
         if (this.working || this.refreshing) return;
@@ -142,7 +156,12 @@ export class LayerDeck {
         })
       );
       if (!this.closed && !this.announced && !this.dirty) {
-        console.log('Deck ready: 15 keys rendered. Dictation:', this.voice.state, 'Work:', this.views.online);
+        console.log(
+          'Deck ready: 15 keys rendered. Dictation:',
+          this.voice.state,
+          'Work:',
+          this.book?.online ?? this.views.online
+        );
         this.announced = true;
       }
     }
@@ -152,8 +171,24 @@ export class LayerDeck {
   private down(index: number): void {
     const now = performance.now();
     clearTimeout(this.sleepTimer);
-    this.layers.down(index, now);
-    if (modifiers[index]) {
+    const expanded =
+      this.book &&
+      this.layers.layer === 'work' &&
+      modifiers[index] &&
+      index !== 9 &&
+      !['recording', 'processing'].includes(this.voice.state);
+    if (!expanded) this.layers.down(index, now);
+    else this.layers.down(-1, now);
+    if (modifiers[index] && !expanded) {
+      if (this.held) {
+        clearTimeout(this.held.timer);
+        this.held = undefined;
+      }
+      if (index === 9 && this.book) {
+        this.book.library = false;
+        this.book.page = 0;
+        this.book.detail = undefined;
+      }
       this.dismissPicker();
       this.repaint();
       return;
@@ -209,6 +244,10 @@ export class LayerDeck {
       return;
     }
     if (this.working) return;
+    if (key.action === 'arrangement' || key.action === 'emptyPin') {
+      this.pinGesture(key, index);
+      return;
+    }
     if (key.action === 'sleep') {
       this.sleepTimer = setTimeout(() => {
         if (!this.closed && !this.working && keyMap(this)[index]?.action === 'sleep')
@@ -228,6 +267,26 @@ export class LayerDeck {
       this.repaint();
     }, 500);
     this.repaint();
+  }
+
+  /** A long press consumes the tap. Cancel it if the layer changes under the finger. */
+  private pinGesture(key: Key, index: number): void {
+    if (this.held) return;
+    const timer = setTimeout(() => {
+      if (!this.held || this.closed) return;
+      this.held = undefined;
+      const current = keyMap(this)[index];
+      if (
+        this.working ||
+        current?.action !== key.action ||
+        key.entry !== current.entry ||
+        key.slot !== current.slot
+      )
+        return;
+      if (key.entry) this.dispatch({ ...key, action: 'editEntry' }, index);
+      else this.dispatch({ ...key, action: 'pinHere' }, index);
+    }, 650);
+    this.held = { index, key, timer };
   }
 
   private dispatch(key: Key, index: number): void {
@@ -255,6 +314,13 @@ export class LayerDeck {
   private up(index: number): void {
     const now = performance.now();
     if (index === 3 || modifiers[index]) clearTimeout(this.sleepTimer);
+    if (this.held?.index === index) {
+      const { key, timer } = this.held;
+      this.held = undefined;
+      clearTimeout(timer);
+      if (!this.working && JSON.stringify(keyMap(this)[index]) === JSON.stringify(key))
+        this.dispatch(key, index);
+    }
     this.layers.up(index, now);
     if (index === 0 && this.speechDown !== undefined) {
       if (speechGesture(this.voice.state, 'up', now - this.speechDown) === 'stop') this.voice.stop();
@@ -266,6 +332,35 @@ export class LayerDeck {
 
   private async press(key: Key): Promise<void> {
     switch (key.action) {
+      case 'create':
+      case 'emptyPin':
+        return this.book!.edit(undefined, key.slot);
+      case 'pinHere':
+        if (!this.book!.data.current) return this.book!.edit(undefined, key.slot);
+        return this.book!.pin(key.slot!);
+      case 'editEntry':
+        return this.book!.edit(key.entry!);
+      case 'remember':
+        if (this.book!.unlisted || !this.book!.data.current) return this.book!.edit();
+        return this.book!.remember();
+      case 'arrangement':
+      case 'previous':
+        if (key.entry) await this.book!.recall(key.entry);
+        return;
+      case 'previewBlock':
+        this.book!.detail = this.book!.detail === key.entry ? undefined : key.entry;
+        return;
+      case 'moreBlocks':
+        this.book!.page = (this.book!.page + 1) % Math.ceil(this.book!.schedule.length / 4);
+        return;
+      case 'library':
+        this.book!.library = !this.book!.library;
+        this.book!.page = 0;
+        return;
+      case 'older':
+      case 'newer':
+        this.book!.page += key.action === 'older' ? -1 : 1;
+        return;
       case 'shopping':
       case 'home':
       case 'switch':
@@ -327,6 +422,8 @@ export class LayerDeck {
 
   close(): void {
     this.closed = true;
+    this.book?.close?.();
+    clearTimeout(this.held?.timer);
     clearTimeout(this.clearFeedback);
     clearTimeout(this.clearLevel);
     clearTimeout(this.sleepTimer);

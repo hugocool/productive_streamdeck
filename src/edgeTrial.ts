@@ -1,3 +1,5 @@
+import { promisify } from 'node:util';
+import { execFile } from 'node:child_process';
 import { RealRunner } from './adapters/aerospaceRunner';
 import { resolve } from 'node:path';
 import { homedir } from 'node:os';
@@ -6,15 +8,21 @@ import { readFile } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 
 type Target = { targetId: string; windowId: number };
-type Layout = { homeId: number; homePid: number; shopPid: number; shopIds: number[]; monitors: string[] };
-type Screen = {
+export type Layout = {
+  homeId: number;
+  homePid: number;
+  shopPid: number;
+  shopIds: number[];
+  monitors: string[];
+};
+export type Screen = {
   'monitor-id': number;
   'monitor-name': string;
   'workspace-is-visible': boolean;
   workspace: string;
 };
-type WindowInfo = { 'window-id': number; 'app-pid': number; workspace: string };
-type Trial = {
+export type WindowInfo = { 'window-id': number; 'app-pid': number; workspace: string };
+export type Trial = {
   layout: Layout;
   eventId?: string;
   session: string;
@@ -75,7 +83,7 @@ export async function loadTrial(): Promise<Trial | 'invalid' | undefined> {
 }
 
 /** Connect to the explicitly enrolled local browser. Commands never address a focused or guessed window. */
-async function verifyBrowser(trial: Trial): Promise<void> {
+export async function verifyBrowser(trial: Trial): Promise<void> {
   const response = await fetch(endpoint, { redirect: 'error', signal: AbortSignal.timeout(1500) });
   const version = (await response.json()) as { webSocketDebuggerUrl: string };
   const url = new URL(version.webSocketDebuggerUrl);
@@ -180,8 +188,8 @@ export function workspacePlan(layout: Layout, screens: Screen[], windows: Window
   };
 }
 const runner = new RealRunner(2500);
-const run = (...args: string[]) => runner.run(args);
-async function screens(): Promise<Screen[]> {
+export const run = (...args: string[]) => runner.run(args);
+export async function screens(): Promise<Screen[]> {
   return JSON.parse(
     await run(
       'list-workspaces',
@@ -192,10 +200,21 @@ async function screens(): Promise<Screen[]> {
     )
   );
 }
-async function windows(scope: string): Promise<WindowInfo[]> {
+export async function windows(scope: string): Promise<WindowInfo[]> {
   return JSON.parse(
     await run('list-windows', scope, '--format', '%{window-id} %{app-pid} %{workspace}', '--json')
   );
+}
+/** Native focus is authoritative for full-screen Spaces, including when AeroSpace is between views. */
+export async function focusWindow(): Promise<Pick<WindowInfo, 'window-id' | 'app-pid'> | undefined> {
+  try {
+    const { stdout } = await promisify(execFile)(resolve(__dirname, 'deck-controls'), ['focused'], {
+      timeout: 1000
+    });
+    return JSON.parse(stdout);
+  } catch {
+    return (await windows('--focused').catch(() => []))[0];
+  }
 }
 /** Display the actual workspace selection even when another process switches. */
 export async function selectedTrial(): Promise<boolean | undefined> {
@@ -209,9 +228,9 @@ export async function selectedTrial(): Promise<boolean | undefined> {
   return undefined;
 }
 
-const switchLock = 'state/switch.lock';
+export const switchLock = 'state/switch.lock';
 /** A dead process cannot hold a workspace switch across restarts. */
-async function claimSwitch(): Promise<void> {
+export async function claimSwitch(): Promise<void> {
   try {
     await symlink(String(process.pid), switchLock);
   } catch (error) {
@@ -237,17 +256,17 @@ export async function switchTrial(trial: Trial, action: string): Promise<boolean
   try {
     if ((await run('config', '--config-path')).trim() !== resolve('state/trial-aerospace.toml'))
       throw Error('Unexpected AeroSpace profile');
-    const [before, live, original] = await Promise.all([screens(), windows('--all'), windows('--focused')]);
+    const [before, live, original] = await Promise.all([screens(), windows('--all'), focusWindow()]);
     const rollback = before.filter((s) => s['workspace-is-visible']).map((s) => ['workspace', s.workspace]);
-    if (original[0]) rollback.push(['focus', '--window-id', String(original[0]['window-id'])]);
+    if (original) rollback.push(['focus', '--window-id', String(original['window-id'])]);
     const plan = workspacePlan(trial.layout, before, live, action);
     if (plan.shop) await verifyBrowser(trial);
     try {
       for (const args of plan.steps) await run(...args);
       for (let attempt = 0; attempt < 8; attempt++) {
         await wait(150);
-        const [selected, focused] = await Promise.all([selectedTrial(), windows('--focused')]);
-        if (selected === plan.shop && focused[0]?.['window-id'] === plan.focus) return plan.shop;
+        const [selected, focused] = await Promise.all([selectedTrial(), focusWindow()]);
+        if (selected === plan.shop && focused?.['window-id'] === plan.focus) return plan.shop;
       }
       throw Error('Focus not restored');
     } catch (error) {
@@ -261,7 +280,7 @@ export async function switchTrial(trial: Trial, action: string): Promise<boolean
 
 const inbox = resolve(homedir(), '.block-agent', 'handoff');
 /** Only read the opaque offer nonce, never private calendar text. */
-export async function pendingOffer(): Promise<string | undefined> {
+export async function pendingHandoff(): Promise<{ token: string; id?: string } | undefined> {
   try {
     const offer = JSON.parse(await readFile(resolve(inbox, 'pending.json'), 'utf8'));
     if (
@@ -270,10 +289,13 @@ export async function pendingOffer(): Promise<string | undefined> {
       offer.token.length === 32 &&
       Array.from(offer.token as string).every((c) => '0123456789abcdef'.includes(c))
     )
-      return offer.token;
+      return { token: offer.token, id: typeof offer.id === 'string' ? offer.id : undefined };
   } catch {
     return;
   }
+}
+export async function pendingOffer(): Promise<string | undefined> {
+  return (await pendingHandoff())?.token;
 }
 /** The first response from the Deck or native panel wins. */
 export async function answerOffer(token: string, choice: string): Promise<void> {

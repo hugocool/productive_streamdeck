@@ -1,3 +1,4 @@
+import type { Arrangements } from './arrangements';
 import { Layers, Picker, tabPage } from './core/layers';
 import { SavedViews } from './core/savedViews';
 import { Dictation } from './dictation';
@@ -5,6 +6,11 @@ import { supportsControl } from './macControls';
 
 export type Key = {
   action: string;
+  icon?: string;
+  stamp?: string;
+  offered?: boolean;
+  pinned?: boolean;
+  entry?: string;
   label: string;
   active?: boolean;
   dim?: boolean;
@@ -15,6 +21,7 @@ export type Key = {
 };
 export type Board = {
   layers: Layers;
+  book?: Arrangements;
   app: string;
   views: Pick<SavedViews, 'slots' | 'current' | 'online'>;
   voice: Pick<Dictation, 'state' | 'language'> & { ready?: boolean };
@@ -23,6 +30,7 @@ export type Board = {
   trial?: unknown;
   showingTrial?: boolean;
   pending?: string;
+  pendingId?: string;
 };
 const labels: Record<string, string> = {
   dim: 'Dim',
@@ -48,6 +56,97 @@ const labels: Record<string, string> = {
   prevTrack: 'Previous',
   nextTrack: 'Next'
 };
+
+/** Work takes the whole device. Only key 9 remains a layer switch here. */
+function workKeys(board: Board, keys: Array<Key | null>, expanded: boolean): void {
+  const book = board.book!;
+  const { entries, pins } = book.data;
+  const current = book.unlisted ? undefined : book.data.current;
+  const previous = book.unlisted ? book.data.current : book.data.previous;
+  const place = (idx: number, id: string, slot?: number) => {
+    const item = entries.find((e) => e.id === id)!;
+    keys[idx] = {
+      action: 'arrangement',
+      icon: item.icon,
+      entry: id,
+      label: item.name,
+      active: id === current && book.online !== false,
+      dim: book.online === false,
+      slot,
+      pinned: pins.includes(id)
+    };
+  };
+  if (expanded) {
+    keys.fill(null);
+    keys[9] = { action: 'work', label: 'Return', icon: 'exit', active: true };
+  }
+  if (expanded && book.library) {
+    const pages = Math.ceil(entries.length / 9);
+    const page = Math.min(book.page, pages - 1);
+    entries.slice(page * 9, page * 9 + 9).forEach((item, i) => place(i, item.id));
+    if (page > 0) keys[10] = { action: 'older', label: 'Prev', icon: 'back' };
+    if (page + 1 < pages) keys[11] = { action: 'newer', label: 'Next', icon: 'forward' };
+    keys[13] = { action: 'create', icon: 'plus', label: 'New' };
+    keys[14] = { action: 'library', icon: 'work', label: 'Work' };
+    return;
+  }
+  pins.forEach((id, slot) => {
+    const idx = slot + (expanded ? 0 : 5);
+    if (id) place(idx, id, slot);
+    else keys[idx] = { action: 'emptyPin', label: expanded ? 'Hold pin' : '', icon: 'pin', dim: true, slot };
+  });
+  const prev: Key = {
+    action: 'previous',
+    icon: 'switch',
+    label: 'Previous',
+    entry: previous,
+    dim: !previous
+  };
+  if (!expanded) {
+    if (keys[3] === null) keys[3] = prev;
+    if (board.pending) keys[9]!.label = 'Next up';
+    return;
+  }
+  keys[4] = { action: 'create', icon: 'plus', label: 'New' };
+  const offered =
+    board.pending && board.pendingId ? book.schedule.find((b) => b.id === board.pendingId) : undefined;
+  const schedule = offered ? [offered, ...book.schedule.filter((b) => b !== offered)] : book.schedule;
+  const page = !offered && book.page * 4 < schedule.length ? book.page : 0;
+  schedule.slice(page * 4, page * 4 + 4).forEach((block, i) => {
+    const time = (stamp: number) =>
+      new Date(stamp).toLocaleTimeString('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: 'Europe/Amsterdam'
+      });
+    const detail = book.detail === block.id;
+    keys[i + 5] = {
+      action: 'previewBlock',
+      offered: offered === block,
+      label: detail ? time(block.end) : block.label,
+      entry: block.id,
+      icon: block.trial ? 'shopping' : 'calendar',
+      stamp: time(block.start),
+      active: false
+    };
+  });
+  if (board.pending) {
+    keys[10] = { action: 'stay', label: 'Stay', token: board.pending };
+    keys[11] = { action: 'remind', label: 'Remind', token: board.pending };
+    if (offered || !board.pendingId) keys[12] = { action: 'accept', label: 'Stash', token: board.pending };
+  } else {
+    keys[10] = prev;
+    keys[11] = {
+      action: 'remember',
+      label: current && current !== 'home' && current !== 'shop' ? 'Save' : 'Save as',
+      icon: 'save'
+    };
+    if (current) keys[12] = { action: 'editEntry', entry: current, label: 'Edit', icon: 'edit' };
+  }
+  if (!offered && book.schedule.length > 4)
+    keys[13] = { action: 'moreBlocks', icon: 'forward', label: 'More' };
+  keys[14] = { action: 'library', label: 'Library', icon: 'book' };
+}
 
 /** Only expose commands for the app that owns the current focus. */
 export function keyMap(board: Board): Array<Key | null> {
@@ -104,10 +203,16 @@ export function keyMap(board: Board): Array<Key | null> {
     controls(10, ['prevTrack', 'nextTrack', 'dim', 'bright']);
     return keys;
   }
+  if (board.book && layers.layer === 'work' && !busy) {
+    workKeys(board, keys, true);
+    return keys;
+  }
   if (layers.layer === 'app') {
     if (app === 'com.microsoft.edgemac' && !busy) set(5, 'tabs');
     controls(6, ['newTab']);
     controls(10, ['find', 'forward', 'prevTab', 'nextTab']);
+  } else if (board.book) {
+    workKeys(board, keys, false);
   } else if (board.trial === 'invalid') {
     set(5, 'error', 'Expired');
   } else if (board.trial) {

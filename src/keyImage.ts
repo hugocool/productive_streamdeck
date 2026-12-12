@@ -2,6 +2,16 @@ import sharp from 'sharp';
 import { Key } from './keyMap';
 
 const icons: Record<string, string> = {
+  calendar: 'M3 5h18v16H3zM7 2v6M17 2v6M3 10h18M8 14h2M14 14h2M8 17h2',
+  code: 'M7 6l-5 6 5 6M17 6l5 6-5 6M14 3l-4 18',
+  music: 'M9 17V5l12-3v12M9 17a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M21 14a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+  chat: 'M3 4h18v13H9l-6 4zM7 9h10M7 13h6',
+  book: 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15',
+  star: 'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
+  globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18',
+  plus: 'M4 12h16M12 4v16',
+  pin: 'M7 3h10M9 3v6l-4 5h14l-4-5V3M12 14v7',
+  edit: 'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',
   dictate: 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6',
   home: 'M2 11l10-9 10 9M5 10v11h5v-7h4v7h5V10',
   stay: 'M6 4v16M18 4v16',
@@ -68,13 +78,24 @@ export async function renderKey(key: Key | null, size: number): Promise<Buffer> 
       .join('')
       .trim()
   );
-  const glyph = key.number
-    ? '<text x="36" y="21" font-size="16" fill="' + accent + '">' + key.number + '</text>'
-    : '<path transform="translate(20 8) scale(1.33)" d="' +
-      icons[key.action] +
-      '" stroke="' +
+  const badge = key.pinned
+    ? '<path transform="translate(53 3) scale(.61)" d="' +
+      icons.pin +
+      '" fill="none" stroke="' +
       accent +
-      '" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+      '" stroke-width="2.2" stroke-linecap="round"/>'
+    : '';
+  const glyph = key.stamp
+    ? '<text x="36" y="29" fill="#ffcf77" font-size="18">' +
+      escapeLabel(key.stamp) +
+      '</text><path d="M22 39h28" stroke="#ad8539" stroke-width="2"/>'
+    : key.number
+      ? '<text x="36" y="21" font-size="16" fill="' + accent + '">' + key.number + '</text>'
+      : '<path transform="translate(20 8) scale(1.33)" d="' +
+        icons[key.icon ?? key.action] +
+        '" stroke="' +
+        accent +
+        '" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
   const content = key.number
     ? ''
     : '<text x="36" y="59" font-size="' + (key.label.length > 8 ? 12 : 13) + '">' + label + '</text>';
@@ -85,6 +106,10 @@ export async function renderKey(key: Key | null, size: number): Promise<Buffer> 
     '"/><g text-anchor="middle" font-family="Helvetica Neue, sans-serif" font-weight="bold" font-size="13" fill="' +
     fg +
     '">' +
+    (key.offered
+      ? '<rect x="1.5" y="1.5" rx="6" width="69" height="69" fill="none" stroke="#ffcf77" stroke-width="3"/>'
+      : '') +
+    badge +
     glyph +
     content +
     '</g></svg>';
