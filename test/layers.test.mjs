@@ -169,6 +169,9 @@ test('isolated trial rejects a moved tab, a mixed window or a stale session', as
   }));
   const spec = { session: 'edge', windows };
   assert.doesNotThrow(() => checkGroup(spec, 'edge', windows));
+  const malformed = structuredClone(spec);
+  malformed.windows[1].bounds.width = -1;
+  assert.throws(() => checkGroup(malformed, 'edge', windows));
   assert.throws(() => checkGroup(spec, 'old', windows));
   assert.throws(() => checkGroup(spec, 'edge', [...windows, { windowId: 3, targetId: 'other' }]));
   assert.throws(() => checkGroup(spec, 'edge', [...windows.slice(1), { windowId: 4, targetId: '1' }]));
@@ -190,6 +193,9 @@ test('trial keys replace offline actions only for an explicitly configured trial
       .map((k) => k?.action),
     ['shopping', 'stash', 'pop', 'switch']
   );
+  deck.trial = 'invalid';
+  deck.views.slots = [{ name: 'Private' }];
+  assert.equal(keyMap(deck)[5].action, 'error');
   deck.layers.down(14, 0);
   assert.equal(keyMap(deck)[10].action, 'find');
 });
@@ -207,6 +213,7 @@ test('rapid audio keys run in order even during a workspace switch and report th
     calls.push(action);
     await Promise.resolve();
     if (action === 'volUp') return '24%';
+    if (action === 'mute') return 'Muted';
   };
   try {
     deck.working = true;
@@ -219,7 +226,11 @@ test('rapid audio keys run in order even during a workspace switch and report th
     }
     await deck.audio;
     assert.deepEqual(calls, ['volDown', 'volDown', 'volUp', 'prevTrack', 'nextTrack', 'play']);
-    assert.equal(keyMap(deck)[7].label, '24%');
+    assert.equal(deck.volume, '24%');
+    deck.down(7);
+    deck.up(7);
+    await deck.audio;
+    assert.equal(calls.at(-1), 'mute');
     assert.equal(deck.audioFeedback, 2);
   } finally {
     controls.runControl = original;

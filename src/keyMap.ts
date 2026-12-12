@@ -21,7 +21,6 @@ export type Board = {
   page: number;
   trial?: unknown;
   showingTrial?: boolean;
-  volume?: string;
 };
 const labels: Record<string, string> = {
   dim: 'Dim',
@@ -98,7 +97,6 @@ export function keyMap(board: Board): Array<Key | null> {
   if (busy) set(3, 'cancel', 'Cancel');
   if (layers.layer === 'system') {
     controls(5, ['volDown', 'volUp', 'mute']);
-    if (board.volume) set(7, 'mute', board.volume);
     set(8, 'language', voice.language);
     if (!busy) set(3, 'sleep');
     controls(10, ['prevTrack', 'nextTrack', 'dim', 'bright']);
@@ -108,6 +106,8 @@ export function keyMap(board: Board): Array<Key | null> {
     if (app === 'com.microsoft.edgemac' && !busy) set(5, 'tabs');
     controls(6, ['newTab']);
     controls(10, ['find', 'forward', 'prevTab', 'nextTab']);
+  } else if (board.trial === 'invalid') {
+    set(5, 'error', 'Expired');
   } else if (board.trial) {
     keys[5] = { action: 'shopping', label: 'Shop', active: board.showingTrial };
     set(6, 'stash', 'Stash');

@@ -53,8 +53,8 @@ export class LayerDeck {
 
   async start(): Promise<void> {
     this.trial = await loadTrial();
-    await this.views.load();
-    await Promise.all([this.voice.init(), this.views.refresh()]);
+    if (!this.trial) await this.views.load();
+    await Promise.all([this.voice.init(), this.trial ? undefined : this.views.refresh()]);
     if (this.closed) return;
     this.stopWatching = watchFrontApp((id) => {
       if (id !== this.app) {
@@ -63,13 +63,14 @@ export class LayerDeck {
         this.repaint();
       }
     });
-    this.checkViews = setInterval(async () => {
-      if (this.working || this.refreshing) return;
-      this.refreshing = true;
-      await this.views.refresh();
-      this.refreshing = false;
-      this.repaint();
-    }, 5000);
+    if (!this.trial)
+      this.checkViews = setInterval(async () => {
+        if (this.working || this.refreshing) return;
+        this.refreshing = true;
+        await this.views.refresh();
+        this.refreshing = false;
+        this.repaint();
+      }, 5000);
     this.device.on('down', (key) => this.input(key, true));
     this.device.on('up', (key) => this.input(key, false));
     this.repaint();
@@ -110,9 +111,11 @@ export class LayerDeck {
           const signature = JSON.stringify(key);
 
           const drawn =
-            key && this.audioFeedback === i && ['prevTrack', 'nextTrack', 'play'].includes(key.action)
-              ? { ...key, active: true }
-              : key;
+            key?.action === 'mute' && this.volume
+              ? { ...key, label: this.volume }
+              : key && this.audioFeedback === i && ['prevTrack', 'nextTrack', 'play'].includes(key.action)
+                ? { ...key, active: true }
+                : key;
           const paint = JSON.stringify(drawn);
           if (this.painted[i] === paint) return;
           const pixels = await renderKey(drawn, this.device.ICON_SIZE);
@@ -140,7 +143,7 @@ export class LayerDeck {
       return;
     }
     const key = keyMap(this)[index];
-    if (!key || this.errorKey === index) return;
+    if (!key || key.action === 'error' || this.errorKey === index) return;
     if (process.env.DRY_RUN === '1' && key.action !== 'recall') return;
     // A quick modifier chord may precede the new image. Sensitive actions
     // always wait for the corresponding label to reach the device.
@@ -178,15 +181,13 @@ export class LayerDeck {
             this.flashTransport(index);
             return;
           }
-          if (level) {
-            this.volume = level;
-            clearTimeout(this.clearLevel);
-            this.clearLevel = setTimeout(() => {
-              this.volume = undefined;
-              this.repaint();
-            }, 1500);
+          this.volume = level;
+          clearTimeout(this.clearLevel);
+          this.clearLevel = setTimeout(() => {
+            this.volume = undefined;
             this.repaint();
-          }
+          }, 1500);
+          this.repaint();
         })
         .catch(() => this.failed(index));
       return;
@@ -253,7 +254,8 @@ export class LayerDeck {
       case 'pop':
       case 'stash':
       case 'switch':
-        if (this.trial) this.showingTrial = await switchTrial(this.trial, key.action);
+        if (this.trial && this.trial !== 'invalid')
+          this.showingTrial = await switchTrial(this.trial, key.action);
         return;
       case 'language':
         return this.voice.toggleLanguage();

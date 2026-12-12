@@ -116,3 +116,33 @@ test('transport addresses a running player while Spotlight and Find have separat
   await runControl('search', 'com.microsoft.edgemac', send);
   assert.equal(calls[2][2], 'com.apple.Spotlight');
 });
+
+test('each transport key sends one distinct command to Spotify, falling back only when absent', async () => {
+  for (const [action, command] of Object.entries({
+    play: 'playpause',
+    prevTrack: 'previous track',
+    nextTrack: 'next track'
+  })) {
+    const calls = [];
+    const send = async (file, args) => {
+      calls.push([file, ...args]);
+      return 'sent';
+    };
+    await runControl(action, '', send);
+    assert.deepEqual(calls, [
+      [
+        '/usr/bin/osascript',
+        '-e',
+        'if application id "com.spotify.client" is running then\n  tell application id "com.spotify.client" to ' +
+          command +
+          '\n  return "sent"\nend if'
+      ]
+    ]);
+    await runControl(action, '', async (file, args) => {
+      calls.push([file, ...args]);
+      return '';
+    });
+    assert.equal(calls.length, 3);
+    assert.equal(calls[2][1], action);
+  }
+});
