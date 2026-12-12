@@ -1,0 +1,508 @@
+<!doctype html>
+<!-- Throwaway prototype for #27. Compare pin-first, chord and screens-first recall at ?variant=A, B or C. -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mix a workspace · Stream Deck MK.2</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:32px 3.6% 25px;max-width:1700px;background:#f6f6f0;color:#1b2927;font:16px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
+header,.intro,.legend,.foot,nav,.line{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header,.intro,.foot{justify-content:space-between}header{font:600 12px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.55px}
+header span:first-child{display:flex;align-items:center;gap:10px}header b{width:26px;height:16px;background:radial-gradient(circle,#126956 1.8px,transparent 2.2px) 0 0/5.2px 5.3px}
+h1,h2,p{margin:0}h1{font-size:clamp(28px,3vw,54px);letter-spacing:-.05em;line-height:1.1}h2{font-size:clamp(18px,1.65vw,27px);letter-spacing:-.027em} .intro{padding:21px 0 24px}
+button{color:inherit;cursor:pointer;font:inherit;border:0;background:none}nav{background:#e5e8e2;border-radius:11px;padding:4px;gap:0}nav button{padding:9px 16px;font-weight:600;font-size:14px;border-radius:8px}nav button[aria-pressed=true]{color:white;background:#193d35;box-shadow:0 2px 4px #07191520}
+
+.deck{container-type:inline-size;display:grid;grid-template-columns:repeat(5,1fr);margin:14px 0 15px;gap:2.8% 1.85%;padding:5.1% 4.7%;border-radius:5.5%/8.5%;background:linear-gradient(150deg,#40454a,#171a1c 72%);box-shadow:inset 0 0 0 2px #14171a,inset 0 3px 4px #868b8f,0 4px 0 #070c0d,0 12px 17px -9px #111b2485}
+.key{aspect-ratio:1;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1.06cqw;border-radius:16%;background:linear-gradient(155deg,#222e38,#101923);box-shadow:0 .4cqw 0 .45cqw #07090c,inset 0 0 0 .29cqw #48535c,inset 0 .45cqw .8cqw #ffffff14;color:#f7fbff;font-size:3.1cqw;font-weight:600;white-space:nowrap;position:relative;padding:0;letter-spacing:-.025em}
+.key svg{width:7.25cqw;height:7.25cqw;color:#b1ecdc}.key.nav{background:linear-gradient(135deg,#28445b,#192e40)}.nav svg{color:#a7dfff}.key.pin{background:linear-gradient(135deg,#22423c,#0c2824)}.key.on{background:#aaf1cb;color:#122920}.on svg{color:#153b32}.key.time{background:linear-gradient(150deg,#45351e,#292214)}.time svg,.time small{color:#ffd27c}.key small{font-size:2.3cqw;font-weight:750;letter-spacing:.08em}.key.time svg{height:5.2cqw}.key.time{gap:.42cqw}.key.off{background:#0d1013;cursor:auto}.key:hover:enabled{filter:brightness(1.3);transform:translateY(-1px)}.key:active:enabled{transform:translateY(2px)}button:focus-visible{outline:3px solid #48acff;outline-offset:3px}.key svg.mini{position:absolute;right:9%;top:9%;width:3.4cqw;height:3.4cqw}
+
+body{max-width:1390px;padding:24px 4% 98px}
+header{color:#44635b}.intro{border-bottom:1px solid #c5cdc5;padding:18px 0}
+h1{font-size:clamp(28px,2.7vw,41px)}
+main{display:grid;grid-template-columns:1.04fr 1fr;gap:4%;margin-top:22px}
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px}
+small,.toolbar span,footer,.dim{font-size:13px;font-weight:450;color:#526960}
+button{touch-action:manipulation}
+.action{background:#fffefa;border:1px solid #becdc2;padding:8px 14px;font-size:14px;font-weight:600;border-radius:8px}
+.action:hover{border-color:#207d66}
+.deck{grid-template-rows:repeat(3,1fr);margin:14px 0 23px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.key{min-width:0;width:100%;gap:.55cqw;font-size:2.8cqw;line-height:1.13}
+.key>*{pointer-events:none}
+.key svg{height:5.7cqw;width:5.7cqw}
+.key small{color:inherit;font-weight:500;letter-spacing:0;font-size:2.11cqw}
+.key kbd{font:600 1.94cqw ui-monospace,monospace;position:absolute;top:7%;left:10%;opacity:.75}
+.key b{font-weight:600}
+.key.chosen{box-shadow:inset 0 0 0 .45cqw #ffd478,0 0 0 .4cqw #101418}
+.key:disabled:not(.off){opacity:.55;cursor:default}
+.key.pressed{transform:translateY(2px);box-shadow:inset 0 0 0 .45cqw #ffd478}
+.key.pin:after,.key.on:after{content:'';position:absolute;right:9%;top:10%;width:1.3cqw;height:1.3cqw;border-radius:50%;background:var(--tone,transparent)}
+.key.tile svg{height:4cqw}.key.tile b{font-size:2.45cqw}.key.tile small{font-size:2.02cqw;max-width:95%;white-space:normal}
+#exercise{display:flex;gap:12px;align-items:center;font-size:15px;line-height:1.4;margin-top:18px}
+#progress,#badge{font:650 11px/1.5 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.08em;background:#d7e9dc;border-radius:5px;padding:4px 8px;white-space:nowrap;color:#184d40}
+#badge.pending{background:#ffdf9a;color:#684300}
+#hint{font-size:15px;color:#294a41;line-height:1.5;margin:12px 0 6px}
+#status{font-size:14px;color:#205449;min-height:40px;margin-top:14px}
+#pane{margin-top:14px;background:#fffefa;border:1px solid #d6ddd4;border-radius:18px;padding:3.5%;box-shadow:0 5px 13px #20393208;container-type:inline-size}
+.inventory{display:grid;grid-template-columns:1fr 1.58fr .77fr;gap:2.7%;align-items:end;text-align:center;padding:1% 0 4%}
+.display{min-width:0}
+.screen{background:#263638;position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:.45cqw;padding:1cqw;border-radius:1.3cqw;box-shadow:0 .9cqw 1cqw -.8cqw #011a17a3;aspect-ratio:1.53}
+.display:nth-child(2) .screen{aspect-ratio:1.83}.display:nth-child(3) .screen{aspect-ratio:.6}
+.screen:before{content:'';position:absolute;bottom:-2cqw;left:45%;width:10%;height:2cqw;background:#8b9b99}
+.screen:after{content:'';position:absolute;bottom:-2.4cqw;left:30%;width:40%;height:.72cqw;background:#607672;border-radius:1cqw}
+.display:first-child .screen:before{display:none}.display:first-child .screen:after{left:-3%;width:106%;bottom:-1cqw;height:1.2cqw}
+.display strong{display:block;font-size:clamp(11px,2.8cqw,16px);margin:4cqw 0 1.2cqw}
+.source{display:inline-flex;align-items:center;gap:5px;font-weight:600;font-size:clamp(11px,2.55cqw,14px)}
+.source:before{content:'';background:var(--tone);border-radius:50%;width:8px;height:8px}
+.app{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1cqw;font-size:clamp(9px,2.55cqw,15px);font-weight:650;line-height:1.1;border-radius:.5cqw;background:var(--bg);color:var(--fg)}
+.app svg{width:5.4cqw;height:5.4cqw}.app i{display:block;width:60%;height:.54cqw;border-radius:1cqw;background:currentColor;opacity:.5}.app i+i{width:37%}
+.app[data-name="Calendar"] i{height:2cqw;width:63%;background:repeating-linear-gradient(90deg,currentColor 0 2cqw,transparent 2cqw 2.5cqw)}
+.app[data-name="Spotify"] i{background:linear-gradient(90deg,#65e593 43%,#8aaba6 43%);height:.7cqw;opacity:1}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:clamp(11px,2.65cqw,15px)}
+td,th{padding:9px 3px;border-top:1px solid #dce1dc}th{font-weight:600}
+thead th{font-weight:500;color:#526960}
+td:last-child{font-weight:600}
+.mark{background:#fbf0d7}
+footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid #c5cdc5;padding-top:14px;margin-top:16px}
+nav{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);flex-wrap:nowrap;background:#163b34;color:white;padding:5px;border-radius:16px;box-shadow:0 6px 21px #1c3c3630;white-space:nowrap;z-index:2}
+nav button{padding:11px 15px;border-radius:11px}
+nav button[aria-pressed=true]{background:#c9f3d9;color:#163b34}
+nav button:hover{box-shadow:inset 0 0 0 1px #bde8cf}
+nav [data-step]{font-size:20px;line-height:1}
+#option{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+#option[hidden]{display:none}
+input{accent-color:#196655}
+@media(min-width:950px) and (max-height:820px){body{max-width:1190px;padding-top:16px}.intro{padding:10px 0}main{margin-top:14px}#exercise{margin-top:12px}.deck{margin-bottom:18px}footer{margin-top:6px}}
+@media(max-width:900px){body{max-width:690px;padding:18px 4% 92px}main{grid-template-columns:1fr;gap:14px}header{font-size:10px}#status{min-height:0}nav button{padding:10px 9px;font-size:13px}.intro{gap:10px}}
+@media(max-width:520px){header{letter-spacing:.8px}.intro h1{width:100%}nav button{padding:10px 7px;font-size:12px}nav [data-step]{font-size:16px}#exercise{align-items:flex-start;font-size:14px}.toolbar span{font-size:12px}.key kbd{font-size:2.35cqw}}
+</style>
+<header><span><b></b> Stream Deck MK.2 &nbsp; / &nbsp; Work</span><span>Offline prototype &nbsp; · &nbsp; #27</span></header>
+<div class="intro"><h1 id="heading"></h1><div class="line"><label id="option" hidden><input type="checkbox" id="double"> Double tap opens Mix</label><button class="action" id="reset">Reset example</button></div></div>
+<div id="exercise"><span id="progress"></span><span id="task"></span></div>
+<main>
+<section>
+<div class="toolbar"><h2 id="mode"></h2><span id="count"></span></div>
+<div class="deck" id="deck" role="group" aria-label="Stream Deck keys"></div>
+<p id="hint"></p>
+<small>Click, touch or press the letter on a key. Hold for half a second. Esc cancels.</small>
+</section>
+<section>
+<div class="toolbar"><h2 id="view">Simulated desk</h2><span id="badge"></span></div>
+<div id="pane"></div>
+<div id="status" role="status"></div>
+</section>
+</main>
+<footer><span>Sample apps only. Your Mac and Deck stay untouched.</span><span>Use ← and → to compare gestures. Switching examples resets the desk.</span></footer>
+<nav aria-label="Compare gestures"><button data-step="-1" aria-label="Previous variant">←</button><button data-variant="A">A · Inspect</button><button data-variant="B">B · Chord</button><button data-variant="C">C · Mix</button><button data-step="1" aria-label="Next variant">→</button></nav>
+<script>
+const icons = {
+    nextApp: 'M2 3h7v7H2zM13 3h7v7h-7zM2 14h7v7H2zM13 17h9m-4-4 4 4-4 4',
+    nextWindow: 'M2 6h16v14H2zM6 3h15v12M2 10h16M7 15h7m-3-3 3 3-3 3',
+    commands: 'M3 4h18v16H3zM6 9l4 3-4 3M12 15h6',
+    filter: 'M2 4h20l-8 9v6l-4 2v-8z',
+    calendar: 'M3 5h18v16H3zM7 2v6M17 2v6M3 10h18M8 14h2M14 14h2M8 17h2',
+    code: 'M7 6l-5 6 5 6M17 6l5 6-5 6M14 3l-4 18',
+    music: 'M9 17V5l12-3v12M9 17a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M21 14a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+    chat: 'M3 4h18v13H9l-6 4zM7 9h10M7 13h6',
+    book: 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15',
+    star: 'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
+    globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18',
+    plus: 'M4 12h16M12 4v16',
+    pin: 'M7 3h10M9 3v6l-4 5h14l-4-5V3M12 14v7',
+    edit: 'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',
+    dictate: 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6',
+    home: 'M2 11l10-9 10 9M5 10v11h5v-7h4v7h5V10',
+    stay: 'M6 4v16M18 4v16',
+    remind: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2',
+    accept: 'M3 15v6h18v-6M12 3v13M7 11l5-5 5-5',
+    shopping: 'M4 8h16l1 13H3zM8 10V6a4 4 0 0 1 8 0v4',
+    stash: 'M3 15v6h18v-6M12 3v13M7 11l5 5 5-5',
+    pop: 'M3 15v6h18v-6M12 16V3M7 8l5-5 5 5',
+    switch: 'M3 7h18l-5-5M21 17H3l5 5',
+    search: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6',
+    play: 'M4 4v16l10-8zM17 5v14M21 5v14',
+    dim: 'M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M9 12h6M12 2v1M12 21v1M2 12h1M21 12h1M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1',
+    bright: 'M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M9 12h6M12 9v6M12 1v2M12 21v2M1 12h2M21 12h2M4 4l2 2M18 18l2 2M4 20l2-2M18 6l2-2',
+    sleep: 'M21 15A10 10 0 0 1 9 3a10 10 0 1 0 12 12Z',
+    system: 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z',
+    work: 'M2 6h8l2 3h10v11H2zM3 6V4h7l2 2h9',
+    app: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+    tabs: 'M3 7h14v14H3zM7 3h14v14M3 11h14',
+    back: 'M21 12H3m8-8-8 8 8 8',
+    forward: 'M3 12h18m-8-8 8 8-8 8',
+    prevTab: 'M3 5h18v15H3zM3 9h18M14 12l-3 3 3 3',
+    nextTab: 'M3 5h18v15H3zM3 9h18M10 12l3 3-3 3',
+    newTab: 'M3 5h18v15H3zM3 9h18M12 12v5M9.5 14.5h5',
+    prevTrack: 'M5 4v16M20 5v14L8 12z',
+    nextTrack: 'M19 4v16M4 5v14l12-7z',
+    camera: 'M2 6h13v12H2zM15 10l7-4v12l-7-4',
+    language: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20',
+    save: 'M4 3h12l5 5v13H4zM8 3v7h8V3M8 21v-7h9v7',
+    recall: 'M2 4h20v14H2zM12 18v3M8 21h8M9 4v14',
+    refresh: 'M20 10a8 8 0 1 0-1 7M20 4v6h-6',
+    cancel: 'M5 5l14 14M5 19 19 5',
+    exit: 'M10 6l-6 6 6 6M4 12h11q6 0 6 7',
+    error: 'M12 3 2 21h20zM12 9v5M12 17v.4'
+};
+const speaker = 'M3 9h4l6-5v16l-6-5H3z';
+icons.volUp = speaker + 'M16 12h6M19 9v6';
+icons.volDown = speaker + 'M16 12h6';
+icons.mute = speaker + 'M16 9l6 6m-6 0 6-6';
+icons.mic = icons.dictate;
+icons.prevPage = icons.back;
+icons.nextPage = icons.forward;
+icons.find = 'M3 4h18v16H3zM14 11a3 3 0 1 1-6 0 3 3 0 1 1 6 0M14 14l3 3';
+
+
+const $=s=>document.querySelector(s)
+const letters='QWERTASDFGZXCVB'
+const pins=['Home','Code','Notes']
+const screens=['MacBook','Center','Right']
+const displayIcons=['laptop','wide','portrait']
+Object.assign(icons,{
+ laptop:'M4 5h16v13H4zM2 20h20',
+ wide:'M2 5h20v12H2zM12 17v4M8 21h8',
+ portrait:'M6 2h12v17H6zM12 19v3M9 22h6',
+ check:'M3 13l6 6L21 5',
+ mix:'M2 5h6l8 14h6m-4-4 4 4-4 4M2 19h6l2-4m4-6 2-4h6m-4-4 4 4-4 4'
+})
+const pinIcons=['home','code','book']
+const tones=['#47ba84','#609eef','#d8a041']
+const layouts=[
+ [['Spotify'],['TickTick','Calendar'],['Slack']],
+ [['Edge'],['VS Code'],['VS Code']],
+ [['Mail'],['Notes','Safari'],['Preview']]
+]
+const styles={
+ Spotify:['music','#10352e','#7df3a8'],TickTick:['check','#d9e8ff','#22589d'],
+ Calendar:['calendar','#ffe4d8','#9e4233'],Slack:['chat','#eeddf2','#6c3476'],
+ Edge:['globe','#ccf0ed','#0b656c'],'VS Code':['code','#18334d','#96dfff'],
+ Mail:['chat','#dce9ef','#27506c'],Notes:['book','#f9ecbe','#815a1d'],
+ Safari:['globe','#daebfc','#184984'],Preview:['tabs','#e5ebdb','#46603e']
+}
+const examples={
+ A:['Hold a pin to choose its displays','Hold Code, turn off MacBook and Right, then press Apply once. Keep Spotify and Slack on either side.'],
+ B:['Combine two pins with a chord','Hold Home and tap Code. Choose Code for Center, then apply. Keep both outer displays on Home.'],
+ C:['Pick a display, then its pin','Tap Mix, choose Center, then tap Code and apply. Leave the other displays on Home.']
+}
+const svg=name=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+icons[name]+'"/></svg>'
+const apps=(p,i)=>layouts[p][i].join(' + ')
+const origin=p=>'<span class="source" style="--tone:'+tones[p]+'">'+pins[p]+'</span>'
+const keys=Array.from(letters,letter=>{
+ const el=document.createElement('button')
+ el.dataset.letter=letter
+ $('#deck').append(el)
+ return el
+})
+let variant,live,defaults,past,draft,mode,primary,second,active,mask,message,done
+let down=new Map(),pending=null
+const applied=()=>live.map((p,i)=>apps(p,i)).join('  ·  ')
+function stopPresses(){
+ for(const p of down.values()) clearTimeout(p.timer)
+ down.clear()
+ keys.forEach(el=>el.classList.remove('pressed'))
+ clearTimeout(pending?.timer)
+ pending=null
+}
+function reset(){
+ stopPresses()
+ live=[0,0,0]
+ defaults=pins.map(()=>[true,true,true])
+ past=[]
+ done=false
+ $('#double').checked=false
+ close('Home is active. Tap a pin to recall it or hold it to see every app.')
+}
+function choose(v){
+ variant=examples[v] ? v : 'A'
+ const url=new URL(location.href)
+ url.searchParams.set('variant',variant)
+ if(location.href!==url.href){
+  try{history.replaceState(null,'',url)}catch{location.replace(url); return}
+ }
+ $('#heading').textContent=examples[variant][0]
+ $('#task').textContent=examples[variant][1]
+ $('#option').hidden=variant!=='C'
+ for(const el of document.querySelectorAll('[data-variant]')) el.setAttribute('aria-pressed',el.dataset.variant===variant)
+ reset()
+}
+function cycle(n){choose('ABC'[('ABC'.indexOf(variant)+n+3)%3])}
+function close(msg){
+ mode='idle'
+ primary=second=active=null
+ mask=null
+ draft=live.slice()
+ message=msg
+ draw()
+}
+function enter(next,msg){
+ mode=next
+ message=msg
+ draw()
+}
+function inspect(p){
+ primary=p
+ second=null
+ mask=defaults[p].slice()
+ draft=live.map((src,i)=>mask[i]?p:src)
+ enter('inspect',variant==='B'?'Tap a different pin to add its row. You can release the first key now.':'Each display key shows the apps in this pin. Turning it off keeps the current apps.')
+}
+function pair(a,b){
+ primary=a
+ second=b
+ draft=[a,a,a]
+ enter('pair','The top row takes displays from '+pins[a]+'. The bottom row takes them from '+pins[b]+'.')
+}
+function mix(i=null,p=null){
+ primary=p
+ active=i
+ draft=live.slice()
+ enter('mix',p===null?'Select a display, then choose its source pin.':pins[p]+' is ready. Choose displays to include from this pin.')
+}
+function setDisplay(i){
+ if(mode==='mix'){
+  if(primary===null){
+   active=i
+   message='Choose a pin for '+screens[i]+'.'
+  }else{
+   draft[i]=draft[i]===primary?live[i]:primary
+   message=screens[i]+' uses '+pins[draft[i]]+'.'
+  }
+ }else{
+  mask[i]=!mask[i]
+  draft[i]=mask[i]?primary:live[i]
+  message=screens[i]+(mask[i]?' will use '+pins[primary]+'.':' will keep '+apps(live[i],i)+'.')
+ }
+ draw()
+}
+function usePin(p){
+ if(mode==='pick'||mode==='inspect'){
+  if(variant==='B'&&mode==='inspect'&&p!==primary)return pair(primary,p)
+  return inspect(p)
+ }
+ if(mode==='pair')return pair(primary===p?second:primary,p)
+ if(mode==='mix'){
+  if(active===null){
+   primary=p
+   message='Choose which displays use '+pins[p]+'.'
+  }else{
+   draft[active]=p
+   message=screens[active]+' will use '+pins[p]+'. Choose another display or apply.'
+   active=null
+  }
+  draw()
+  return
+ }
+ recall(p)
+}
+function remember(){
+ past.push({live:live.slice(),defaults:defaults.map(x=>x.slice()),done})
+}
+function recall(p){
+ const next=live.map((src,i)=>defaults[p][i]?p:src)
+ if(next.some((src,i)=>src!==live[i]))remember()
+ live=next
+ close('Recalled '+pins[p]+' on '+defaults[p].filter(Boolean).length+' of 3 displays. '+applied())
+}
+function commit(){
+ if(draft.some((src,i)=>src!==live[i]))remember()
+ live=draft.slice()
+ if(live[0]===0&&live[1]===1&&live[2]===0&&mode===({A:'inspect',B:'pair',C:'mix'})[variant])done=true
+ close('Applied once. '+applied()+'. Pin defaults are unchanged.')
+}
+function save(){
+ remember()
+ defaults[primary]=mask.slice()
+ close('Saved '+pins[primary]+' for '+screens.filter((_,i)=>mask[i]).join(' + ')+'. The desk stays as it was. Tap '+pins[primary]+' to recall.')
+}
+function undo(){
+ if(!past.length)return
+ const prev=past.pop()
+ live=prev.live
+ defaults=prev.defaults
+ done=prev.done
+ close('Undone. '+applied())
+}
+function cancel(){
+ stopPresses()
+ close('Canceled. Your desk and defaults are unchanged.')
+}
+function app(name){
+ const [icon,bg,fg]=styles[name]
+ return '<div class="app" data-name="'+name+'" style="--bg:'+bg+';--fg:'+fg+'">'+svg(icon)+'<b>'+name+'</b><i></i><i></i></div>'
+}
+function drawDesk(){
+ const preview=['inspect','pair','mix'].includes(mode)
+ $('#view').textContent=preview?'Proposed desk':'Simulated desk'
+ $('#badge').textContent=preview?'Preview only':'Applied'
+ $('#badge').classList.toggle('pending',preview)
+ $('#pane').innerHTML='<div class="inventory">'+draft.map((p,i)=>
+  '<div class="display"><div class="screen">'+layouts[p][i].map(app).join('')+'</div><strong>'+screens[i]+'</strong>'+origin(p)+'</div>'
+ ).join('')+'</div><table><thead><tr><th>Display</th><th>On desk</th><th>'+(preview?'After Apply':'Source pin')+'</th></tr></thead><tbody>'+
+ live.map((p,i)=>'<tr><th>'+screens[i]+'</th><td>'+apps(p,i)+'</td><td class="'+(p===draft[i]?'':'mark')+'">'+
+ (preview?(p===draft[i]?'Keep':apps(draft[i],i)):origin(p))+'</td></tr>').join('')+'</tbody></table>'
+}
+const actions={}
+function key(letter,name,icon,action,style='',sub='',tone=null){
+ const el=keys[letters.indexOf(letter)]
+ actions[letter]=action
+ el.disabled=!action
+ el.className='key '+style+(el.classList.contains('pressed')?' pressed':'')
+ el.style.setProperty('--tone',tones[tone]||'transparent')
+ el.setAttribute('aria-label',[letter,name,sub].filter(Boolean).join(' · '))
+ el.innerHTML=name?'<kbd>'+letter+'</kbd>'+svg(icon)+'<b>'+name+'</b>'+(sub?'<small>'+sub+'</small>':''):''
+}
+function draw(){
+ const idle=mode==='idle'
+ const count=mask?.filter(Boolean).length
+ const updating=live.filter((p,i)=>p!==draft[i]).length
+ const instructions={
+  idle:variant==='B'?'Hold one pin and tap a second. With one finger, release the first after the preview appears, then tap the second.':variant==='C'?'Mix starts with the displays. Hold any pin to inspect its apps.'+($('#double').checked?' Double tap a pin to start Mix with that source. Single taps wait 300 ms.':''):'Tap a pin for its saved displays. Hold to inspect, or tap Inspect and choose a pin.',
+  pick:'Choose a pin to see its apps on all three displays.',
+  inspect:variant==='B'?'Tap a second pin to combine it with the first. Or toggle individual displays below.':'Toggle displays on the bottom row. Apply once changes the desk. Save sets the default for future taps.',
+  pair:'Choose one app key in each column. Mint shows your selection. Press Apply when ready.',
+  mix:primary!==null?'Tap a display to add or remove this pin. Use Clear to start again.':active===null?'Choose a display on the top row. Each display can use a different pin.':'Choose an app on the middle row for '+screens[active]+'.'
+ }
+ $('#hint').textContent=instructions[mode]
+ $('#mode').textContent=({idle:'Pinned workspaces',pick:'Choose a pin',inspect:'Inspect · '+pins[primary],pair:pins[primary]+' + '+pins[second],mix:'Mix displays'})[mode]
+ $('#count').textContent=idle?'Tap to recall':mode==='pick'?'Waiting for pin':mode==='inspect'?count+' of 3 selected':updating+' of 3 changing'
+ $('#status').textContent=message
+ $('#progress').textContent=done?'Done':'Try '+variant
+ const used=new Set()
+ const put=(letter,...args)=>{used.add(letter);key(letter,...args)}
+ pins.forEach((name,p)=>{
+  const selected=idle?live.every(src=>src===p):primary===p||second===p
+  const label=mode==='mix'&&active!==null?apps(p,active):mode==='pair'?(p===primary?'Top':p===second?'Bottom':'Swap in'):defaults[p].filter(Boolean).length+' of 3'
+  put('ASD'[p],name,pinIcons[p],()=>usePin(p),'pin'+(selected?' on':'')+(label.length>10?' tile':''),label,p)
+ })
+ if(idle){
+  put('R','Undo','exit',past.length?undo:null,'nav')
+  put('F','Inspect','search',()=>enter('pick','Tap Home, Code or Notes.'),'nav')
+  if(variant==='C')put('G','Mix','mix',()=>mix(),'time')
+  if(variant==='B')put('G','Combine','mix',()=>enter('pick','Tap your first pin, then your second.'),'time')
+  screens.forEach((name,i)=>{
+   put('XCV'[i],name,displayIcons[i],()=>inspect(live[i]),'tile',apps(live[i],i),live[i])
+  })
+  for(const [letter,label,icon] of [['Q','Talk','dictate'],['W','Search','search'],['E','Play','play'],['T','System','system']]){
+   put(letter,label,icon,null,letter==='T'?'nav':'')
+  }
+ }else{
+  put('Z','Cancel','cancel',cancel,'nav')
+  if(mode!=='pick')put('B',mode==='inspect'?'Apply once':'Apply','check',mode==='inspect'&&!count?null:commit,'on')
+ }
+ if(mode==='inspect'){
+  put('T','Save','save',count?save:null,'time','Default')
+  put('R','All','app',()=>inspectAll(),'nav')
+  screens.forEach((name,i)=>put('XCV'[i],name,displayIcons[i],()=>setDisplay(i),'tile '+(mask[i]?'on':''),apps(primary,i),primary))
+ }
+ if(mode==='pair'){
+  for(const [p,row] of [[primary,'QWE'],[second,'XCV']]){
+   screens.forEach((name,i)=>put(row[i],name,displayIcons[i],()=>{
+    draft[i]=p
+    message=name+' will use '+pins[p]+'.'
+    draw()
+   },'tile '+(draft[i]===p?'on':''),apps(p,i),p))
+  }
+ }
+ if(mode==='mix'){
+  screens.forEach((name,i)=>put('QWE'[i],name,displayIcons[i],()=>setDisplay(i),'tile '+(active===i?'chosen':draft[i]!==live[i]?'on':''),pins[draft[i]],draft[i]))
+  put('G','Clear','refresh',()=>mix(),'nav')
+ }
+ for(const letter of letters)if(!used.has(letter))key(letter,'','',null,'off')
+ drawDesk()
+}
+function inspectAll(){
+ mask=[true,true,true]
+ draft=mask.map(()=>primary)
+ message='All three displays are selected.'
+ draw()
+}
+
+function tap(letter){
+ const p='ASD'.indexOf(letter)
+ if(mode==='idle'&&variant==='C'&&$('#double').checked&&p>=0){
+  if(pending){
+   clearTimeout(pending.timer)
+   const prev=pending.pin
+   pending=null
+   if(prev===p)return mix(null,p)
+   recall(prev)
+  }
+  pending={pin:p,timer:setTimeout(()=>{pending=null;recall(p)},300)}
+  $('#status').textContent='Tap '+pins[p]+' again for Mix.'
+  return
+ }
+ actions[letter]?.()
+}
+function start(id,letter){
+ if(down.has(id)||!actions[letter])return
+ const pin='ASD'.indexOf(letter)
+ if(pending&&(pending.pin!==pin||mode!=='idle')){
+  const prev=pending.pin
+  clearTimeout(pending.timer)
+  pending=null
+  recall(prev)
+ }
+ const el=keys[letters.indexOf(letter)]
+ const press={el,pin,letter,used:false,mode}
+ const first=[...down.values()].find(x=>x.pin>=0&&x.pin!==pin&&x.mode==='idle')
+ down.set(id,press)
+ el.classList.add('pressed')
+ if(variant==='B'&&first&&pin>=0&&(mode==='idle'||mode==='inspect')){
+  clearTimeout(first.timer)
+  first.used=press.used=true
+  pair(first.pin,pin)
+ }else if(pin>=0&&mode==='idle'){
+  press.timer=setTimeout(()=>{
+   if(mode!=='idle')return
+   clearTimeout(pending?.timer)
+   pending=null
+   press.used=true
+   inspect(pin)
+  },500)
+ }
+}
+function end(id,abort=false){
+ const press=down.get(id)
+ if(!press)return
+ down.delete(id)
+ press.el.classList.remove('pressed')
+ clearTimeout(press.timer)
+ if(!abort&&!press.used&&press.mode===mode)tap(press.letter)
+}
+for(const el of keys){
+ el.oncontextmenu=e=>e.preventDefault()
+ el.onpointerdown=e=>{
+  if(e.button!==0||el.disabled)return
+  e.preventDefault()
+  el.setPointerCapture(e.pointerId)
+  start(e.pointerId,el.dataset.letter)
+ }
+ el.onpointerup=e=>{
+  const r=el.getBoundingClientRect()
+  end(e.pointerId,e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)
+ }
+ el.onpointercancel=el.onlostpointercapture=e=>end(e.pointerId,true)
+ el.onclick=e=>{if(e.detail===0)tap(el.dataset.letter)}
+}
+document.onkeydown=e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||e.repeat)return
+ if(e.key==='Escape'){cancel();return}
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+  if(e.target.matches('input,textarea,[contenteditable]'))return
+  e.preventDefault()
+  cycle(e.key==='ArrowRight'?1:-1)
+  return
+ }
+ const letter=e.key.toUpperCase()
+ if(letter.length===1&&letters.includes(letter)){
+  e.preventDefault()
+  start(e.code,letter)
+ }
+}
+document.onkeyup=e=>end(e.code)
+window.onblur=stopPresses
+$('#reset').onclick=reset
+$('#double').onchange=()=>{stopPresses();draw()}
+for(const el of document.querySelectorAll('[data-variant]'))el.onclick=()=>choose(el.dataset.variant)
+for(const el of document.querySelectorAll('[data-step]'))el.onclick=()=>cycle(Number(el.dataset.step))
+const initial=new URLSearchParams(location.search).get('variant')
+choose(['A','B','C'].includes(initial)?initial:'A')
+</script></html>
+
