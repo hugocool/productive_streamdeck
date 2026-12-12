@@ -69,7 +69,7 @@ if args.count == 2, args[1] == "visible" {
 
 /// Raise only a currently visible, authenticated window. Never activate an
 /// app by name, unminimize a window, or ask a workspace manager to switch.
-if args.count == 6, args[1] == "raise" {
+if args.count == 6, args[1] == "raise" || args[1] == "raise-player" {
     typealias WindowNumber = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
     guard let source = CGWindowID(args[2]), let sourcePID = pid_t(args[3]),
           let target = CGWindowID(args[4]), let pid = pid_t(args[5]),
@@ -84,7 +84,10 @@ if args.count == 6, args[1] == "raise" {
     AXUIElementSetMessagingTimeout(owner, 0.3)
     var list: CFTypeRef?
     guard AXUIElementCopyAttributeValue(owner, kAXWindowsAttribute as CFString, &list) == .success,
-          let windows = list as? [AXUIElement], let item = windows.first(where: { matches($0, target) })
+          let windows = list as? [AXUIElement],
+          // Other AX windows (including minimized ones) could own the media session.
+          args[1] != "raise-player" || windows.count == 1,
+          let item = windows.first(where: { matches($0, target) })
     else { exit(1) }
     let visible = visibleWindows()
     let origin = AXUIElementCreateApplication(sourcePID)

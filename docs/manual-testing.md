@@ -89,6 +89,19 @@ Run `build/dictation --check-target` to validate the focused control without rec
 
 ## Media routing
 
+### Holding Play (#29)
+
+Use disposable windows with the test controller on an isolated Mac. Confirm ordinary manual focus is stable before beginning. Record source and target by window ID and process ID only.
+
+1. Put two editor windows on different screens and play music in a visible player. Start in the second editor. Tap Play twice. Each release should toggle playback once, with focus unchanged.
+2. Hold Play past 360 ms. Confirm the player comes forward on its current display and audio continues. Release. Verify the second editor has focus, even if the first editor belongs to the same process. Repeat.
+3. During a hold, click the first editor. Release. Confirm the first editor remains focused. Repeat after changing focus while the player is still being identified. Verify there is no delayed jump.
+4. Try a paused player, no player, a minimized player and an ambiguous browser session. Check for no focus movement and no playback command on a hold.
+5. Test release during a slow lookup and a disconnect during a hold. Check that no later command takes focus. Confirm a fresh tap works after reconnecting.
+6. Confirm all display assignments, workspace pins and Previous are unchanged. Record native fullscreen and multiple displays separately. Stop if ordinary clicks start returning to a different window (#25).
+
+### Playback and volume
+
 1. Play Spotify through a Connect speaker. With the editor focused, press Softer. Check the speaker and Mac levels separately. Restore the original speaker level.
 2. Start a video in a browser. With the browser focused, pause and resume. Confirm Spotify keeps playing. A seek or track action unsupported by the media session must not skip the Spotify track.
 3. Switch focus to a playing Spotify window. After controlling it, return to an editor and verify the last controlled player wins. Mac mute must remain labeled separately.
