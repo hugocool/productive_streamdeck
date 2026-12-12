@@ -65,7 +65,8 @@ test('Talk explains failures without exposing a transcript and clears the reason
       [11, 'Protected'],
       [12, 'Moved'],
       [13, 'No speech'],
-      [14, 'Mic error']
+      [14, 'Mic error'],
+      [15, 'No insert']
     ]) {
       await writeFile(helper, '#!/bin/sh\nif [ "$1" = "--probe" ]; then exit 0; fi\nexit ' + code + '\n', {
         mode: 0o700

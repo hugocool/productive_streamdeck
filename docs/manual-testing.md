@@ -86,3 +86,5 @@ Run `build/dictation --check-target` to validate the focused control without rec
 1. Play Spotify through a Connect speaker. With the editor focused, press Softer. Check the speaker and Mac levels separately. Restore the original speaker level.
 2. Start a video in a browser. With the browser focused, pause and resume. Confirm Spotify keeps playing. A seek or track action unsupported by the media session must not skip the Spotify track.
 3. Switch focus to a playing Spotify window. After controlling it, return to an editor and verify the last controlled player wins. Mac mute must remain labeled separately.
+
+In VS Code, test an empty editable composer with a short English phrase and then a Dutch phrase. The helper posts Unicode keyboard events to the original process because Electron can accept a selection write without updating its editor. Line breaks become spaces. No Return key is sent. **No insert** means the helper could not verify a selection change. Inspect the field before manually retrying. `DECK_TALK_DIAGNOSTICS=1` logs key transitions, state and helper exit codes only.

@@ -83,7 +83,8 @@ export class Dictation {
         11: 'Protected',
         12: 'Moved',
         13: 'No speech',
-        14: 'Mic error'
+        14: 'Mic error',
+        15: 'No insert'
       };
       this.failure = reasons[code ?? -1];
       finish(code === 0 ? 'idle' : 'error');

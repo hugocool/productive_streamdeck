@@ -4,7 +4,7 @@ import Speech
 import Carbon.HIToolbox
 
 enum SpeechFailure: Error {
-    case unavailable, noTarget, cancelled, audio, empty, protected, moved
+    case unavailable, noTarget, cancelled, audio, empty, protected, moved, noInsert
 }
 
 private let locales = ["EN": Locale(identifier: "en_US"), "NL": Locale(identifier: "nl_NL")]
@@ -86,11 +86,63 @@ struct TextTarget {
               !IsSecureEventInputEnabled() else { throw SpeechFailure.moved }
     }
 
+    /// Inspect only selection offsets. Never fetch the user's text.
+    func selection() -> CFRange? {
+        var value: CFTypeRef?
+        var range = CFRange()
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXValueGetTypeID(),
+              AXValueGetValue(value as! AXValue, .cfRange, &range), range.location >= 0 else { return nil }
+        return range
+    }
+
+    /// Electron can accept an AX write without changing its text model. Use
+    /// Unicode events addressed only to the pinned process. No Return key.
+    func typeText(_ text: String) throws {
+        guard CGPreflightPostEventAccess(), let start = selection() else { throw SpeechFailure.noInsert }
+        let source = CGEventSource(stateID: .privateState)
+        var count = 0
+        for char in text {
+            if count % 12 == 0 { try check() }
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  !IsSecureEventInputEnabled() else { throw SpeechFailure.moved }
+            let units = Array((char.isNewline ? " " : String(char)).utf16)
+            guard units.count <= 20 else { throw SpeechFailure.noInsert }
+            for down in [true, false] {
+                guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
+                else { throw SpeechFailure.noInsert }
+                event.flags = []
+                event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                event.postToPid(pid)
+            }
+            count += 1
+        }
+        try confirmChange(from: start)
+    }
+
+    /// Do not replay an uncertain write. A second attempt can duplicate a delayed edit.
+    func confirmChange(from start: CFRange) throws {
+        for _ in 0..<12 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            try check()
+            if let end = selection(), end.location != start.location || end.length != start.length { return }
+        }
+        throw SpeechFailure.noInsert
+    }
+
     func insert(_ text: String) throws {
         try check()
+        let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+        if ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"].contains(bundle) {
+            try typeText(text)
+            return
+        }
+        let before = selection()
         guard AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString) == .success
         else { throw SpeechFailure.noTarget }
+        if let before { try confirmChange(from: before) }
     }
+
 }
 
 /// Convert each tap buffer before Core Audio reuses its memory.
@@ -215,6 +267,8 @@ struct Dictation {
             exit(13)
         } catch SpeechFailure.audio {
             exit(14)
+        } catch SpeechFailure.noInsert {
+            exit(15)
         } catch {
             exit(1)
         }
