@@ -1,5 +1,9 @@
 # Manual testing on real hardware
 
+## Standalone trial · unavailable pins
+
+Use an isolated enrollment with disposable windows. From Home, add a second tab to the middle trial window. Leave it open. Within one idle check, the Shop shortcut should disappear from both pin rows. Check that the other pins stay put and that Previous cannot target Shop. Work → Library should show a dim warning for Shop. Verify no workspace change and no window or tab loss. Restart the controller and verify the same shortcut stays unpinned. With the original exclusive membership restored, reopen Work and explicitly pin the Library entry. Check that a temporary manager outage hides keys without clearing slots. Keep this trial separate from the legacy global stash steps below.
+
 Checklist for validating the deck end to end. Automated coverage lives in `test/`; this is the part that needs AeroSpace, three monitors, and the Stream Deck. Record failures as evidence on the relevant tracker ticket (see map #2, ticket #4 for the current "what breaks" pass).
 
 ## Key map today (MAIN layer)
@@ -57,3 +61,36 @@ Expect `summon-workspace task:demo`, `move-node-to-workspace --window-id <id> ta
 
 ## Artifacts to attach to a failure
 `debug/last-plan.json`, `debug/last-exec-log.json`, the controller's console output around the press, `aerospace list-windows --all --format '%{window-id}\t%{workspace}\t%{app-name}'`, and macOS + AeroSpace versions.
+
+## Standalone controller · App layer
+
+Tap the bottom-right App key to latch or hold to borrow. Its active label names the foreground profile. Tap again to leave. Spotlight stays on the top row. While dictating, finish or cancel before cycling.
+
+| Middle row | Action |
+| --- | --- |
+| First two keys | Edge tab picker, new tab or VS Code file picker where supported |
+| Next app | Step through distinct apps in the current arrangement. Return to the frontmost eligible window for each app. |
+| Next win | Step through individual eligible windows from left to right, then top to bottom, wrapping at the end. |
+
+The default bottom row follows focus. In a disposable Edge window, open two tabs and visit two distinct pages in the first. Tap Back to return to the first page. Hold App and press the same key to go Forward. Release App. Tap Next tab and Prev tab to visit the second tab and return. Hold App and tap Find to focus page search. Release App and tap Search. Confirm the original tabs remain and the new tab accepts a query. Repeat after changing apps and verify that stale key images cannot trigger Forward in another app.
+
+Try Search and Switch in Slack, Find and Commands in VS Code, or Find and Actions in Figma. The full table lives in src/appProfiles.ts. App shortcuts assume default bindings. Unknown apps and Bitwarden have no local actions. Bitwarden is excluded from cycle targets.
+
+1. With two windows of one app, Next app reports Only app. Next win twice should restore the starting window.
+2. With two apps visible, press Next app. Check the lit profile name before testing the local search. Check that Spotlight stays global.
+3. Park a different workspace. Check the active workspaces before and after cycling. Only windows that macOS reports onscreen with at least 64 by 48 points of overlap qualify. Minimized windows and parked edge slivers stay out. Covered windows can qualify.
+4. Cycle during a layout transition. If the source or target changes between snapshots the key reports Failed. Confirm no task launched and no window was relocated or closed.
+
+## Local Talk on the standalone controller
+
+Place the caret in an editable field. Tap Talk, wait for Stop, speak, then tap Stop. Holding Talk until the end of speech also works. Cancel discards the session. System changes the local EN/NL model. The helper uses the original foreground process and accessibility element, including on native fullscreen Electron windows. It checks both again before insertion. It never uses the clipboard.
+
+Run `build/dictation --check-target` to validate the focused control without recording, reading text or inserting it. **No field** means the app exposes no writable selection. **Protected** blocks secure input. **Moved** means the original target could no longer be verified. **No speech** means the decoder found no words. **Mic error** means the audio path failed. Tap Talk again after addressing the cause.
+
+## Media routing
+
+1. Play Spotify through a Connect speaker. With the editor focused, press Softer. Check the speaker and Mac levels separately. Restore the original speaker level.
+2. Start a video in a browser. With the browser focused, pause and resume. Confirm Spotify keeps playing. A seek or track action unsupported by the media session must not skip the Spotify track.
+3. Switch focus to a playing Spotify window. After controlling it, return to an editor and verify the last controlled player wins. Mac mute must remain labeled separately.
+
+In VS Code, test an empty editable composer with a short English phrase and then a Dutch phrase. The helper posts Unicode keyboard events to the original process because Electron can accept a selection write without updating its editor. Line breaks become spaces. No Return key is sent. **No insert** means the helper could not verify a selection change. Inspect the field before manually retrying. `DECK_TALK_DIAGNOSTICS=1` logs key transitions, state and helper exit codes only.

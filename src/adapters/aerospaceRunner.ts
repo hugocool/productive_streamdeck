@@ -8,9 +8,12 @@ export interface AerospaceRunner {
 const execFileAsync = promisify(execFile);
 
 export class RealRunner implements AerospaceRunner {
+  constructor(private timeout = 0) {}
+
   async run(args: string[]): Promise<string> {
     const { stdout, stderr } = await execFileAsync('aerospace', args, {
       encoding: 'utf8',
+      timeout: this.timeout,
       env: process.env
     });
     if (stderr?.trim()) {
