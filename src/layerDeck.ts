@@ -9,7 +9,7 @@ import { SavedViews } from './core/savedViews';
 import { Dictation } from './dictation';
 import { Key, keyMap } from './keyMap';
 import { renderKey } from './keyImage';
-import { chooseTab, readTabs, runControl, watchFrontApp } from './macControls';
+import { chooseTab, readTabs, runControl, watchFrontApp, media } from './macControls';
 
 const promptName = `on run argv
   set answer to display dialog "Save the current monitors in slot " & (item 1 of argv) & "?" default answer (item 2 of argv) buttons {"Cancel", "Save"} default button "Save"
@@ -31,9 +31,11 @@ export class LayerDeck {
   pending?: string;
   pendingId?: string;
   volume?: string;
+  private levelAction?: string;
   private notice?: { index: number; action: string; label: string };
   private clearNotice?: NodeJS.Timeout;
   private clearLevel?: NodeJS.Timeout;
+  private player?: string;
   private audioFeedback?: number;
   private clearFeedback?: NodeJS.Timeout;
   private audio = Promise.resolve();
@@ -148,11 +150,13 @@ export class LayerDeck {
           const signature = JSON.stringify(key);
 
           const drawn =
-            key?.action === 'mute' && this.volume
+            key && key.action === this.levelAction && this.volume
               ? { ...key, label: this.volume }
-              : key && this.audioFeedback === i && ['prevTrack', 'nextTrack', 'play'].includes(key.action)
-                ? { ...key, active: true }
-                : key;
+              : key?.action === 'play' && this.player
+                ? { ...key, label: this.player, active: this.audioFeedback === i }
+                : key && this.audioFeedback === i && ['prevTrack', 'nextTrack', 'play'].includes(key.action)
+                  ? { ...key, active: true }
+                  : key;
           const paint = JSON.stringify(drawn);
           if (this.painted[i] === paint) return;
           const pixels = await renderKey(drawn, this.device.ICON_SIZE);
@@ -245,14 +249,17 @@ export class LayerDeck {
           const level = await runControl(key.action, this.app);
           if (this.closed) return;
           if (process.env.DECK_DIAGNOSTICS === '1') console.log('Audio complete', key.action, level ?? '');
+          if (key.action !== 'mute') this.player = media.label;
           if (!level) {
             this.flashTransport(index);
             return;
           }
+          this.levelAction = key.action;
           this.volume = level;
           clearTimeout(this.clearLevel);
           this.clearLevel = setTimeout(() => {
             this.volume = undefined;
+            this.player = undefined;
             this.repaint();
           }, 1500);
           this.repaint();
@@ -281,6 +288,7 @@ export class LayerDeck {
     clearTimeout(this.clearFeedback);
     this.clearFeedback = setTimeout(() => {
       this.audioFeedback = undefined;
+      this.player = undefined;
       this.repaint();
     }, 500);
     this.repaint();

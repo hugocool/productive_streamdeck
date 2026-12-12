@@ -12,6 +12,8 @@ A Node.js/TypeScript controller for a 15-key Elgato Stream Deck on macOS. It dri
 On macOS 26 with Xcode 26 command-line tools, run these from the checkout. Use one controller at a time.
 
 ```bash
+brew install media-control
+media-control test
 npm ci
 npm run build:deck
 npm run deck
@@ -25,9 +27,15 @@ The standalone process drives the USB device locally. It works independently of 
 | Work | Four pins in the enrolled trial, otherwise saved views | Work expands to all 15 keys in the trial |
 | App | Browser history and adjacent tabs, editor tabs, or meeting mic and camera | App adds Tabs in Edge and New tab or Find where supported |
 
-Tap a rightmost key to latch its layer. Tap again to return home. Hold for 360 ms or press another command while holding to borrow that layer. Release to return to the previous layer. A green key marks the active layer, tab or view. Unassigned and unsupported keys stay dark. Search uses the macOS Command–Space shortcut and checks that Spotlight has a visible window and keyboard focus in its search field. The shortcut must be enabled and the controller needs Accessibility access. Repeated presses leave a focused search field open. Volume changes by five points per press. On System, Dim and Bright adjust each supported display by one sixteenth of its range, clamped to hardware limits. These keys use the dynamically loaded macOS DisplayServices interface. The available controls depend on the display driver and macOS version. Hold Sleep 2s for two seconds to put the Mac to sleep. Releasing early or changing layers cancels the hold.
+Tap a rightmost key to latch its layer. Tap again to return home. Hold for 360 ms or press another command while holding to borrow that layer. Release to return to the previous layer. A green key marks the active layer, tab or view. Unassigned and unsupported keys stay dark. Search uses the macOS Command–Space shortcut and checks that Spotlight has a visible window and keyboard focus in its search field. The shortcut must be enabled and the controller needs Accessibility access. Repeated presses leave a focused search field open. On System, Dim and Bright adjust each supported display by one sixteenth of its range, clamped to hardware limits. These keys use the dynamically loaded macOS DisplayServices interface. The available controls depend on the display driver and macOS version. Hold Sleep 2s for two seconds to put the Mac to sleep. Releasing early or changing layers cancels the hold.
 
-**Audio and search.** The top row opens Spotlight or toggles playback. System puts Softer, Louder and Mute on the middle row and Previous and Next at bottom left. Volume and mute use the default macOS output. The Mute key briefly shows the reported level or Muted. Rapid presses run in order, independently of window operations. Transport controls target Spotify if it is running and use the Mac media keys otherwise. A green flash acknowledges dispatch. macOS may ask for Automation access to Spotify. App → Find sends Find to the focused browser or editor. Set `DECK_DIAGNOSTICS=1` for local button and audio diagnostics.
+**Audio and search**
+
+Play, Previous track, Next, Softer and Louder resolve the same target. Among playing apps the focused player wins, followed by the last one controlled, then Now Playing. A deliberate Deck pause keeps that player available to resume while it stays focused. Play briefly displays the chosen app. The pressed volume key shows the level.
+
+Spotify, Music and VLC use their own controls. Spotify desktop can control a Spotify Connect speaker. Its reported volume can differ from the speaker's by a point. Browser sessions and other players use the Mac output for volume in five-point steps, labeled Mac. Mac mute always controls the system output. Media commands without a matching supported Now Playing session fail without retrying another player. With no player, Softer and Louder adjust the Mac. The controller reads the local media session on each command and discards track metadata. It uses Homebrew media-control at the standard macOS prefix and requires macOS Automation access for direct players. Run media-control test after macOS upgrades.
+
+Spotlight remains global. App → Find targets the focused app. Set `DECK_DIAGNOSTICS=1` for local button and audio diagnostics.
 
 ### Optional AeroSpace trial
 
@@ -63,7 +71,7 @@ The switcher checks identities, the active profile and monitor assignments. Brow
 
 **App.** Bring the app to the front. Edge, Chrome and Safari have browser controls. VS Code has editor navigation. Zoom and Teams expose mic and camera toggles when foregrounded. The helper needs macOS Accessibility permission to post keys. On Edge, tap App then Tabs and grant Automation access if asked. Eight numbered titles appear per page. Tap a title to select it, the page counter to refresh, or Back to leave. Titles are rendered locally. The picker validates the original process, window and tab before selection.
 
-**Speech.** Run `build/dictation --probe` to check macOS English (US) and Dutch (Netherlands) on-device dictation models, microphone and Accessibility permissions. Install the two dictation languages in macOS Keyboard settings and grant permissions to the launching app if required. `build/dictation --authorize` requests microphone permission. Tap Setup to recheck. Select EN or NL under System. Focus an editable text field, tap Talk and wait for the red Stop key. Tap again to finish or hold Talk and release to finish. Cancel discards speech. Capture ends after two minutes. Text goes directly to the original focused field. Secure fields and apps without writable Accessibility selected text are unsupported. A Retry key indicates a failed session. Local file checks use `build/dictation EN --file sample.aiff` or `NL` and print the test transcript.
+**Speech.** Run `build/dictation --probe` to check macOS English (US) and Dutch (Netherlands) on-device dictation models, microphone and Accessibility permissions. Install the two dictation languages in macOS Keyboard settings and grant permissions to the launching app if required. `build/dictation --authorize` requests microphone permission. Tap Setup to recheck. Select EN or NL under System. Focus an editable text field, tap Talk and wait for the red Stop key. Tap again to finish or hold Talk and release to finish. Cancel discards speech. Capture ends after two minutes. Text goes directly to the original focused field. Secure fields and apps without writable Accessibility selected text are unsupported. Run `build/dictation --check-target` to check the original field without capturing speech. See docs/manual-testing.md for field and microphone errors. Local file checks use `build/dictation EN --file sample.aiff` or `NL` and print the test transcript.
 
 ## Original lifecycle mode
 - Lifecycle keys (START / PAUSE / RESUME / STOP) over a selected task, built on a recoverable stash stack: windows are parked in a hidden workspace and restored, never closed.

@@ -1,3 +1,4 @@
+import { MediaRouter } from './media';
 import { profileFor } from './appProfiles';
 import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -7,6 +8,7 @@ import { promisify } from 'node:util';
 export type Tab = { id: string; title: string };
 export type TabList = { windowId: string; tabs: Tab[]; activeId: string };
 
+export const media = new MediaRouter();
 const execute = promisify(execFile);
 const helper = join(__dirname, 'deck-controls');
 const edgeScript = join(__dirname, '..', 'native', 'controls', 'edge.js');
@@ -100,31 +102,22 @@ export async function runControl(action: string, expectedApp: string, send = inv
     await send(helper, ['spotlight', '']);
     return;
   }
-  if (action === 'play' || action === 'prevTrack' || action === 'nextTrack') {
-    const command = { play: 'playpause', prevTrack: 'previous track', nextTrack: 'next track' }[action];
-    // Only address an already running player. Never launch it from another key.
-    const result = await send('/usr/bin/osascript', [
-      '-e',
-      'if application id "com.spotify.client" is running then\n' +
-        '  tell application id "com.spotify.client" to ' +
-        command +
-        '\n' +
-        '  return "sent"\nend if'
-    ]);
-    if (result === 'sent') return;
-  }
-  if (action === 'volDown' || action === 'volUp' || action === 'mute') {
-    const script =
-      action === 'mute'
-        ? 'set volume output muted (not (output muted of (get volume settings)))'
-        : 'set level to (output volume of (get volume settings)) ' +
-          (action === 'volDown' ? '- 5' : '+ 5') +
-          '\nif level < 0 then set level to 0\nif level > 100 then set level to 100\nset volume output volume level';
-    return send('/usr/bin/osascript', [
-      '-e',
-      script +
-        '\nif output muted of (get volume settings) then return "Muted"\nreturn (output volume of (get volume settings) as text) & "%"'
-    ]);
+  if (['play', 'prevTrack', 'nextTrack', 'mute', 'volDown', 'volUp'].includes(action)) {
+    const systemVolume = async (): Promise<string> => {
+      const script =
+        action === 'mute'
+          ? 'set volume output muted (not (output muted of (get volume settings)))'
+          : 'set level to (output volume of (get volume settings)) ' +
+            (action === 'volDown' ? '- 5' : '+ 5') +
+            '\nif level < 0 then set level to 0\nif level > 100 then set level to 100\nset volume output volume level';
+      return send('/usr/bin/osascript', [
+        '-e',
+        script +
+          '\nif output muted of (get volume settings) then return "Muted"\nreturn (output volume of (get volume settings) as text) & "%"'
+      ]);
+    };
+    if (action === 'mute') return systemVolume();
+    return media.control(action, expectedApp, send, systemVolume);
   }
   await send(helper, [action, expectedApp]);
 }

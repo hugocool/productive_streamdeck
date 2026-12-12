@@ -53,7 +53,7 @@ const labels: Record<string, string> = {
   camera: 'Camera',
   volDown: 'Softer',
   volUp: 'Louder',
-  mute: 'Mute',
+  mute: 'Mac mute',
   prevTrack: 'Previous',
   nextTrack: 'Next'
 };

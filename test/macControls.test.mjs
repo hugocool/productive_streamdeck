@@ -106,51 +106,75 @@ test('Spotlight requires verified search focus and volume keeps its independent 
     { message: 'Focus unavailable' }
   );
   for (const action of ['volDown', 'volUp', 'mute']) {
-    await runControl(action, '', invoke);
+    await runControl(action, '', async (file, args) => {
+      if (args[0] === 'get') return 'null';
+      if (args[0] === '-l') return '[]';
+      return invoke(file, args);
+    });
     assert.equal(calls.shift()[0], '/usr/bin/osascript');
   }
 });
 
-test('transport addresses a running player while Spotlight and Find have separate routes', async () => {
+test('Spotlight and Find keep separate routes when a player exists', async () => {
   const calls = [];
   const send = async (file, args) => {
-    calls.push([file, ...args]);
-    return 'sent';
+    calls.push(args);
+    return '';
   };
-  await runControl('play', 'com.microsoft.edgemac', send);
-  assert.equal(calls[0][0], '/usr/bin/osascript');
   await runControl('find', 'com.microsoft.edgemac', send);
-  assert.equal(calls[1][1], 'find');
   await runControl('search', 'com.microsoft.edgemac', send);
-  assert.deepEqual(calls[2].slice(1), ['spotlight', '']);
+  assert.deepEqual(calls, [
+    ['find', 'com.microsoft.edgemac'],
+    ['spotlight', '']
+  ]);
 });
 
-test('each transport key sends one distinct command to Spotify, falling back only when absent', async () => {
-  for (const [action, command] of Object.entries({
-    play: 'playpause',
-    prevTrack: 'previous track',
-    nextTrack: 'next track'
-  })) {
+test('Spotify transport and volume address the running PID only, never falling back on failure', async () => {
+  for (const action of ['play', 'prevTrack', 'nextTrack', 'volUp', 'volDown']) {
     const calls = [];
     const send = async (file, args) => {
-      calls.push([file, ...args]);
-      return 'sent';
+      if (args[0] === 'get') return 'null';
+      if (args.length === 3 && args[0] === '-l')
+        return JSON.stringify([{ id: 'com.spotify.client', pid: 42, playing: true }]);
+      calls.push(args.slice(3));
+      throw Error('player gone');
     };
-    await runControl(action, '', send);
-    assert.deepEqual(calls, [
-      [
-        '/usr/bin/osascript',
-        '-e',
-        'if application id "com.spotify.client" is running then\n  tell application id "com.spotify.client" to ' +
-          command +
-          '\n  return "sent"\nend if'
-      ]
-    ]);
-    await runControl(action, '', async (file, args) => {
-      calls.push([file, ...args]);
-      return '';
-    });
-    assert.equal(calls.length, 3);
-    assert.equal(calls[2][1], action);
+    await assert.rejects(runControl(action, '', send), { message: 'player gone' });
+    assert.deepEqual(calls, [['com.spotify.client', '42', action]]);
   }
+});
+
+test('the installed player script changes only the requested running player', () => {
+  const script = readFileSync(new URL('../native/controls/player.js', import.meta.url), 'utf8');
+  const calls = [];
+  const app = {
+    playerState: () => 'playing',
+    soundVolume: () => 20,
+    playpause: () => calls.push('play'),
+    previousTrack: () => calls.push('prev'),
+    nextTrack: () => calls.push('next')
+  };
+  let level = 20;
+  Object.defineProperty(app, 'soundVolume', { get: () => () => level, set: (value) => (level = value) });
+  const sandbox = {
+    ObjC: { import() {} },
+    $: {
+      NSRunningApplication: {
+        runningApplicationsWithBundleIdentifier: (id) => ({
+          count: id === 'com.spotify.client' ? '1' : '0',
+          firstObject: { processIdentifier: 42 }
+        })
+      }
+    },
+    Application: () => app,
+    delay() {}
+  };
+  runInNewContext(script, sandbox);
+  const target = ['com.spotify.client', '42'];
+  assert.equal(JSON.parse(sandbox.run([]))[0].playing, true);
+  assert.throws(() => sandbox.run(['com.spotify.client', '88', 'play']));
+  for (const action of ['play', 'prevTrack', 'nextTrack']) sandbox.run([...target, action]);
+  assert.deepEqual(calls, ['play', 'prev', 'next']);
+  assert.equal(sandbox.run([...target, 'volDown']), '17%');
+  assert.equal(sandbox.run([...target, 'volUp']), '20%');
 });

@@ -80,3 +80,9 @@ The default bottom row follows focus, keeping history and tab controls for brows
 Place the caret in an editable field. Tap Talk, wait for Stop, speak, then tap Stop. Holding Talk until the end of speech also works. Cancel discards the session. System changes the local EN/NL model. The helper uses the original foreground process and accessibility element, including on native fullscreen Electron windows. It checks both again before insertion. It never uses the clipboard.
 
 Run `build/dictation --check-target` to validate the focused control without recording, reading text or inserting it. **No field** means the app exposes no writable selection. **Protected** blocks secure input. **Moved** means the original target could no longer be verified. **No speech** means the decoder found no words. **Mic error** means the audio path failed. Tap Talk again after addressing the cause.
+
+## Media routing
+
+1. Play Spotify through a Connect speaker. With the editor focused, press Softer. Check the speaker and Mac levels separately. Restore the original speaker level.
+2. Start a video in a browser. With the browser focused, pause and resume. Confirm Spotify keeps playing. A seek or track action unsupported by the media session must not skip the Spotify track.
+3. Switch focus to a playing Spotify window. After controlling it, return to an editor and verify the last controlled player wins. Mac mute must remain labeled separately.
