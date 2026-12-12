@@ -1,3 +1,4 @@
+after-startup-command = ["enable off"]
 config-version = 2
 start-at-login = false
 automatically-unhide-macos-hidden-apps = false

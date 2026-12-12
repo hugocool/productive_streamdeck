@@ -39,6 +39,8 @@ Spotlight remains global. App → Find targets the focused app. Set `DECK_DIAGNO
 
 ### Optional AeroSpace trial
 
+The Deck trial profile starts with window management **off**. This leaves ordinary clicks with macOS. Home, Shop and other managed workspace switches are unavailable while paused. Existing pins stay saved. An already running manager can be paused with **AeroSpace → Disable**. This can reveal parked windows. Keep management paused on a working desktop until the manual focus regression in #25 is verified on hardware. See [the isolated test](tools/manual-focus/README.md).
+
 Home shows workspaces 1, 2 and 3. Its enrolled editor can be on any of those displays. Recalling an already visible Home does nothing. Native fullscreen windows are excluded from explicit AeroSpace focus restoration. Shop shows the three dedicated FF-Shop workspaces, then focuses the first test window. Previous alternates between the last two arrangements, including unpinned ones. The green key refreshes at startup, on entering Work and on Deck recalls. Calendar updates read local files independently. If the manager is unavailable, Work off hides pins and switches but still opens calendar previews, Stay and Remind. Opening Work checks availability again. Previous resolves against a fresh snapshot on press. Next app and Next win use macOS visible window identities and Accessibility, without calling AeroSpace. When a BlockAgent offer is pending the Work key reads Next up. Tap it for Stay, Remind and Stash. Stash accepts the offered switch and keeps the previous windows open. There is no archive or auto-close. The panel and Deck share a single expiring local response token.
 
 #### Work on the whole Deck
