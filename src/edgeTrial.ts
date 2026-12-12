@@ -161,7 +161,10 @@ export function workspacePlan(layout: Layout, screens: Screen[], windows: Window
     !['home', 'shopping', 'switch'].includes(action) ||
     visible.length !== 3 ||
     !windows.some(
-      (w) => w['window-id'] === layout.homeId && w['app-pid'] === layout.homePid && w.workspace === '1'
+      (w) =>
+        w['window-id'] === layout.homeId &&
+        w['app-pid'] === layout.homePid &&
+        order.some((i) => w.workspace === name(i, false))
     )
   )
     throw Error('Home unavailable');

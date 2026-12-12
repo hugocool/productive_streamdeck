@@ -337,3 +337,38 @@ test('a queued media command cannot migrate to a newly focused player', async ()
     deck.close();
   }
 });
+
+test('Home follows its enrolled editor on the portrait display after a native fullscreen remap', async () => {
+  const { workspacePlan } = await import('../dist/edgeTrial.js');
+  const layout = {
+    homeId: 101,
+    homePid: 11,
+    shopPid: 22,
+    shopIds: [201, 202, 203],
+    monitors: ['left', 'center', 'right']
+  };
+  const screens = [1, 2, 3].flatMap((i) =>
+    [true, false].map((active) => ({
+      workspace: active ? 'FF-Shop-' + i : String(i),
+      'monitor-id': i,
+      'monitor-name': layout.monitors[i - 1],
+      'workspace-is-visible': active
+    }))
+  );
+  const editor = {
+    'window-id': 101,
+    'app-pid': 11,
+    'window-layout': 'macos_native_fullscreen',
+    workspace: '3'
+  };
+  const task = [1, 2, 3].map((i) => ({ 'window-id': 200 + i, 'app-pid': 22, workspace: 'FF-Shop-' + i }));
+  const home = workspacePlan(layout, screens, [editor, ...task], 'home');
+  assert.equal(home.focus, undefined);
+  assert.deepEqual(home.steps, [
+    ['workspace', '2'],
+    ['workspace', '3'],
+    ['workspace', '1']
+  ]);
+  assert.throws(() => workspacePlan(layout, screens, [{ ...editor, workspace: 'other' }, ...task], 'home'));
+  assert.throws(() => workspacePlan(layout, screens, [{ ...editor, 'app-pid': 33 }, ...task], 'home'));
+});
