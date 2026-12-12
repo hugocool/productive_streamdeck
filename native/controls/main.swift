@@ -139,6 +139,7 @@ func matchesEdgeCommand(_ item: AXUIElement, _ command: String) -> Bool {
         guard flags == (command == "prevTab" ? 13 : 12) else { return false }
         return character == "\t" || edgeAttribute(item, "AXMenuItemCmdVirtualKey") as? Int == kVK_Tab
     case "find": return flags == 0 && (character == "F" || character == "f")
+    case "newTab": return flags == 0 && (character == "T" || character == "t")
     case "back": return flags == 0 && character == "["
     case "forward": return flags == 0 && character == "]"
     default: return false

@@ -107,8 +107,7 @@ function workKeys(board: Board, keys: Array<Key | null>, expanded: boolean): voi
     pins.forEach((id, slot) => {
       const idx = slot + (expanded ? 0 : 5);
       if (id) place(idx, id, slot);
-      else
-        keys[idx] = { action: 'emptyPin', label: expanded ? 'Hold pin' : '', icon: 'pin', dim: true, slot };
+      else keys[idx] = { action: 'emptyPin', label: 'New', icon: 'plus', dim: true, slot };
     });
   const prev: Key | null =
     previous && blocked(previous)

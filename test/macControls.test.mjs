@@ -116,7 +116,7 @@ test('Spotlight requires verified search focus and volume keeps its independent 
 });
 
 test('Edge navigation uses only the native menu route and never retries a rejected action as a keystroke', async () => {
-  for (const action of ['back', 'forward', 'find', 'prevTab', 'nextTab']) {
+  for (const action of ['back', 'forward', 'find', 'prevTab', 'nextTab', 'newTab']) {
     const calls = [];
     await assert.rejects(
       runControl(action, 'com.microsoft.edgemac', async (_, args) => {

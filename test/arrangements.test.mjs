@@ -108,6 +108,184 @@ test('only fresh upcoming placeholders show, and no placeholder can accept a han
   assert.equal(keyMap(b)[12].action, 'accept');
 });
 
+/** Run the real save and reload paths in temporary state with no access to the window manager. */
+async function emptyFixture(exercise, omitIndex = -1) {
+  const { createRequire } = await import('node:module');
+  const api = createRequire(import.meta.url)('../dist/edgeTrial.js');
+  const { mkdtemp, mkdir, writeFile, rm, readFile } = await import('node:fs/promises');
+  const { resolve } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const original = readFileSync('config/trial-aerospace.toml', 'utf8');
+  const cwd = process.cwd();
+  const tmp = await mkdtemp(resolve(tmpdir(), 'deck-empty-'));
+  const config = resolve(tmp, 'state/trial-aerospace.toml');
+  const saved = { run: api.run, screens: api.screens, windows: api.windows, focusWindow: api.focusWindow };
+  const { trial, live, all } = pinFixture();
+  const book = new Arrangements(trial);
+  book.browser = async () => {};
+  book.data.pins[1] = null;
+  all[0]['workspace-is-visible'] = false;
+  all[3]['workspace-is-visible'] = true;
+  const snapshot = { spaces: ['FF-Shop-1', '2', '3'], focus: view.focus };
+  const reloads = [];
+  try {
+    process.chdir(tmp);
+    await mkdir('state');
+    await writeFile(config, original);
+    api.screens = async () => structuredClone(all);
+    api.windows = async () => live;
+    api.focusWindow = async () => ({ 'window-id': 101, 'app-pid': 11 });
+    api.run = async (...args) => {
+      if (args[0] === 'config') return resolve('state/trial-aerospace.toml');
+      assert.deepEqual(args, ['reload-config', '--no-gui']);
+      const current = await readFile(config, 'utf8');
+      reloads.push(current);
+      if (reloads.length === 1) {
+        const ids = JSON.parse(current.split('persistent-workspaces = ')[1].split('\n')[0]).slice(3);
+        ids.forEach((workspace, i) => {
+          if (i !== omitIndex) all.push({ ...screens[i], workspace, 'workspace-is-visible': false });
+        });
+      }
+      return '';
+    };
+    await exercise({ book, trial, all, snapshot, reloads, original, config, readFile, api, live });
+  } finally {
+    Object.assign(api, saved);
+    process.chdir(cwd);
+    await rm(tmp, { recursive: true, force: true });
+  }
+}
+
+test('empty key saves a live view, reloads its pin, switches to a new desk, and switches back', async () => {
+  const { LayerDeck } = await import('../dist/layerDeck.js');
+  const { EventEmitter } = await import('node:events');
+  await emptyFixture(async ({ book, trial, all, api, live }) => {
+    const deck = new LayerDeck(new EventEmitter(), () => assert.fail());
+    deck.book = book;
+    await book.refresh();
+    const tap = async (i) => {
+      deck.rendered = keyMap(deck).map((k) => JSON.stringify(k));
+      deck.down(i);
+      deck.up(i);
+      for (let j = 0; j < 100 && deck.working; j++) await new Promise((r) => setTimeout(r, 10));
+      assert.equal(deck.working, false);
+      assert.equal(deck.errorKey, undefined);
+    };
+    const slots = [];
+    assert.equal(typeof book.choose, 'function');
+    book.choose = async (options) => {
+      slots.push(options.slot);
+      return { ...example, slot: options.slot, empty: options.slot === 2 };
+    };
+    try {
+      await tap(6);
+      await tap(7);
+      assert.deepEqual(slots, [1, 2]);
+      const saved = book.data.pins[1],
+        blank = book.data.pins[2];
+      assert.ok(saved && blank && saved !== blank);
+      const restored = new Arrangements(trial);
+      restored.browser = async () => {};
+      deck.book = restored;
+      await restored.load();
+      assert.equal(keyMap(deck)[6].entry, saved);
+      assert.equal(keyMap(deck)[7].entry, blank);
+      const commands = [];
+      const run = api.run;
+      api.run = async (...args) => {
+        if (args[0] === 'config') return run(...args);
+        assert.equal(args[0], 'workspace');
+        const target = all.find((s) => s.workspace === args[1]);
+        for (const s of all)
+          if (s['monitor-id'] === target['monitor-id']) s['workspace-is-visible'] = s === target;
+        commands.push(args[1]);
+      };
+      await tap(7);
+      assert.equal(restored.data.current, blank);
+      await tap(6);
+      assert.equal(restored.data.current, saved);
+      assert.deepEqual(commands, [...restored.data.entries.at(-1).spaces, '2', '3', 'FF-Shop-1']);
+      live.find((w) => w['window-id'] === 201)['app-pid'] = 88;
+      await restored.refresh();
+      assert.equal(restored.data.pins[1], null);
+      assert.equal(restored.data.pins[2], blank);
+    } finally {
+      deck.close();
+    }
+  });
+});
+
+test('Start empty pins three new displays from a partial Shop view without switching and survives reload', async () => {
+  await emptyFixture(async ({ book, trial, snapshot, reloads, all }) => {
+    const before = structuredClone(book.data);
+    await book.create({ ...example, slot: 1, empty: true }, snapshot);
+    const entry = book.data.entries.at(-1);
+    assert.equal(book.data.pins[1], entry.id);
+    assert.equal(book.data.current, before.current);
+    assert.equal(book.data.previous, before.previous);
+    assert.equal(book.unlisted, true);
+    assert.equal(entry.focus, undefined);
+    assert.deepEqual(
+      entry.spaces,
+      all.slice(-3).map((s) => s.workspace)
+    );
+    assert.equal(reloads.length, 1);
+    const reopened = new Arrangements(trial);
+    reopened.browser = async () => {};
+    await reopened.load();
+    assert.equal(reopened.online, true);
+    assert.equal(keyMap({ ...board(), book: reopened })[6].entry, entry.id);
+    assert.equal(reopened.unlisted, true);
+  });
+});
+
+test('Start empty refuses a missing destination and preserves existing shortcuts', async () => {
+  await emptyFixture(async ({ book, snapshot, reloads }) => {
+    const before = structuredClone(book.data);
+    await assert.rejects(book.create({ ...example, slot: 0, empty: true }, snapshot), {
+      message: 'Display mapping changed'
+    });
+    assert.equal(reloads.length, 2);
+    assert.deepEqual(book.data, before);
+  }, 1);
+});
+
+test('failed empty workspace persistence restores the profile without a workspace command', async () => {
+  await emptyFixture(async ({ book, snapshot, reloads, original, config, readFile }) => {
+    const before = structuredClone(book.data);
+    book.persist = async () => {
+      throw Error('Storage unavailable');
+    };
+    await assert.rejects(book.create({ ...example, empty: true }, snapshot), {
+      message: 'Storage unavailable'
+    });
+    assert.equal(reloads.length, 2);
+    assert.equal(await readFile(config, 'utf8'), original);
+    assert.deepEqual(book.data, before);
+  });
+});
+
+test('a shared desktop ignores native Spaces but rejects a second managed window or a replaced owner', () => {
+  const { trial, live, all } = pinFixture();
+  const mix = { spaces: ['FF-Shop-1', 'FF-Shop-2', '3'] };
+  live.push({
+    'window-id': 770,
+    'app-pid': 33,
+    'window-layout': 'macos_native_fullscreen',
+    workspace: 'FF-Shop-2'
+  });
+  const plan = () => plannedView(mix, monitorNames, all, live, trial.layout);
+  assert.deepEqual(
+    plan(),
+    ['3', 'FF-Shop-1', 'FF-Shop-2'].map((s) => ['workspace', s])
+  );
+  live.at(-1)['window-layout'] = 'floating';
+  assert.throws(plan);
+  live.pop();
+  live[1]['app-pid'] = 91;
+  assert.throws(plan);
+});
+
 test('mixed Shop views cannot bypass membership guards', () => {
   const mixed = { spaces: ['FF-Shop-1', '2', '3'] };
   const changed = screens.map((s, i) => ({ ...s, workspace: mixed.spaces[i] }));

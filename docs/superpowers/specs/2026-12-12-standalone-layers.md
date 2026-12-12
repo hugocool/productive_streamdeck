@@ -27,3 +27,9 @@ Only usable arrangements belong on shortcut keys. Confirmed loss of a required w
 ## Edge navigation
 
 For Edge this supersedes the lower-left search position. Back occupies the lower-left key. App puts Forward in that same position. Find, Prev tab and Next tab keep their positions on both rows. Dispatch these five actions through the active Edge process and check the focused window again before pressing a unique enabled menu command. Never activate Edge to make a key work. Workspace recall remains a separate explicit action.
+
+## Blank workspace creation and browser search
+
+Start empty creates a persistent workspace for each verified display. Keep the current view until an explicit recall. Save current can include one or two Shop desktops if each contains only the enrolled managed Edge window. This explicit choice saves whole live desktops, including any additional tabs. A complete Shop checkout retains its original browser session and exclusive tab checks. A fullscreen macOS Space is independent of the desktop under it.
+
+In Edge, Search takes the second bottom key and opens a new tab for a web search. App exposes page Find in that position. The global launcher remains Spotlight.

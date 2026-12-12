@@ -37,12 +37,15 @@ struct Request: Decodable {
     let pins: [String?]
     let displays: [String]
     let shared: Bool
+    var partialShop: Bool? = nil
+    var canCapture: Bool? = nil
 
     /// Return a complete selection only when the form is valid.
     func choice(_ name: String, _ icon: Icon, _ slot: Int, empty: Bool) -> Choice? {
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.slots.contains(slot), (1...Self.maxLength).contains(label.count),
               label.rangeOfCharacter(from: .newlines) == nil else { return nil }
+        if mode == .new && canCapture == false && !empty { return nil }
         return Choice(name: label, icon: icon, slot: slot, empty: mode == .new && empty)
     }
 
@@ -60,6 +63,12 @@ func selfTest() throws -> Bool {
          "displays":["Left","Center","Right"],"shared":true}
         """
     let new = try JSONDecoder().decode(Request.self, from: Data(fixture.utf8))
+    var partial = new
+    partial.partialShop = true
+    guard partial.choice("Desk", .code, 1, empty: false)?.empty == false else { return false }
+    partial.canCapture = false
+    guard partial.choice("Desk", .code, 1, empty: false) == nil,
+          partial.choice("Desk", .code, 1, empty: true)?.empty == true else { return false }
     let label = "👩🏿‍💻12345678"
     guard let choice = new.choice(" \(label) ", .shopping, 3, empty: true) else { return false }
     let wire = try JSONSerialization.jsonObject(with: JSONEncoder().encode(choice)) as? [String: Any]
@@ -166,11 +175,15 @@ final class WorkspaceDialog: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         let n = request.displays.count
         let monitors = n == 1 ? "1 monitor" : "\(n) monitors"
         if layout.selectedSegment == 1 {
-            guidance.stringValue = "Start fresh on \(monitors). A macOS full-screen app may stay on top until you leave full screen."
+            guidance.stringValue = request.canCapture == false
+                ? "Shop’s window setup changed. You can still create an empty workspace and switch to it later."
+                : "Create a blank workspace across \(monitors). Your current windows stay in view until you switch."
+        } else if request.partialShop == true {
+            guidance.stringValue = "Saves all three desktops, including visible Shop windows with all their tabs. macOS fullscreen Spaces stay separate."
         } else if request.shared {
             guidance.stringValue = "Shares the live layout on \(monitors) with another workspace. Changes appear in both."
         } else {
-            guidance.stringValue = "Links to the live layout on \(monitors). When you return, you’ll see the latest changes."
+            guidance.stringValue = "Links the live desktops on \(monitors). macOS fullscreen Spaces stay separate."
         }
         layout.setAccessibilityHelp(guidance.stringValue)
     }
@@ -253,12 +266,13 @@ final class WorkspaceDialog: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         form.addArrangedSubview(icons)
         form.setCustomSpacing(16, after: icons)
         if creating {
-            configure(layout, "Layout", labels: ["Save current", "Start empty"], selected: 0)
+            configure(layout, "Layout", labels: ["Save current", "Start empty"], selected: request.canCapture == false ? 1 : 0)
+            layout.setEnabled(request.canCapture != false, forSegment: 0)
             layout.toolTip = request.displays.joined(separator: " · ")
             guidance.font = .systemFont(ofSize: 12)
             guidance.textColor = .secondaryLabelColor
             guidance.widthAnchor.constraint(equalToConstant: width).isActive = true
-            guidance.heightAnchor.constraint(equalToConstant: 34).isActive = true
+            guidance.heightAnchor.constraint(equalToConstant: 48).isActive = true
             form.addArrangedSubview(heading("Layout"))
             form.addArrangedSubview(layout)
             form.addArrangedSubview(guidance)

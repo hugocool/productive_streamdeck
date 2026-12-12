@@ -44,9 +44,30 @@ const home = ['1', '2', '3'];
 const shop = ['FF-Shop-1', 'FF-Shop-2', 'FF-Shop-3'];
 const same = (a: string[], b: string[]): boolean => a.length === b.length && a.every((s, i) => s === b[i]);
 
-/** Never let a saved reference to one Shop monitor bypass the enrolled group check. */
+/** A manual mix is distinct from a checkout of the complete scheduled Shop task. */
 function mixedShop(spaces: string[]): boolean {
   return spaces.some((s) => shop.includes(s)) && !same(spaces, shop);
+}
+
+/** A manual pin can share a whole test window only while the original owner is its sole occupant. */
+function checkSharedWindows(spaces: string[], ownership?: { layout: Layout; live: WindowInfo[] }): void {
+  if (!mixedShop(spaces)) return;
+  if (!ownership) throw Error('Missing window ownership');
+  const { layout, live } = ownership;
+  spaces.forEach((space, index) => {
+    if (!shop.includes(space)) return;
+    // macOS owns fullscreen Spaces. AeroSpace can attribute them to an unrelated desktop.
+    const members = live.filter(
+      (w) => w.workspace === space && w['window-layout'] !== 'macos_native_fullscreen'
+    );
+    if (
+      space !== shop[index] ||
+      members.length !== 1 ||
+      members[0]['window-id'] !== layout.shopIds[index] ||
+      members[0]['app-pid'] !== layout.shopPid
+    )
+      throw Error('Shared window changed');
+  });
 }
 
 /** Seed the personal pins from the existing live enrollment, without changing its ownership. */
@@ -70,11 +91,17 @@ export function initialBook(m: Layout): Book {
 }
 
 /** A pin is a shortcut. Replacing it leaves the displaced entry in the library. */
-export function editEntry(data: Book, id: string, edit: Edit, view?: View): Book {
+export function editEntry(
+  data: Book,
+  id: string,
+  edit: Edit,
+  view?: View,
+  ownership?: { layout: Layout; live: WindowInfo[] }
+): Book {
   const previous = data.entries.find((e) => e.id === id);
   const { slot, name, icon } = edit;
+  if (view) checkSharedWindows(view.spaces, ownership);
   if (
-    (view && mixedShop(view.spaces)) ||
     !Number.isInteger(slot) ||
     slot < -1 ||
     slot > 3 ||
@@ -100,18 +127,29 @@ export function markCurrent(data: Book, id: string): Book {
   return data.current === id ? data : { ...data, current: id, previous: data.current ?? data.previous };
 }
 
-/** Windows stay on their original workspaces. Reuse focus only for the same process and window. */
-export function plannedView(view: View, monitors: string[], all: Screen[], live: WindowInfo[]): string[][] {
+/** A source can span ordinary and trial displays without being a valid recall destination. */
+function checkDisplays(spaces: string[], monitors: string[], all: Screen[]): void {
   if (
-    mixedShop(view.spaces) ||
-    view.spaces.length !== 3 ||
+    spaces.length !== 3 ||
     monitors.length !== 3 ||
     all.filter((s) => s['workspace-is-visible']).length !== 3 ||
-    !view.spaces.every((ws, i) =>
+    !spaces.every((ws, i) =>
       all.some((s) => s.workspace === ws && s['monitor-id'] === i + 1 && s['monitor-name'] === monitors[i])
     )
   )
     throw Error('Display mapping changed');
+}
+
+/** Windows stay on their original workspaces. Reuse focus only for the same process and window. */
+export function plannedView(
+  view: View,
+  monitors: string[],
+  all: Screen[],
+  live: WindowInfo[],
+  layout?: Layout
+): string[][] {
+  checkSharedWindows(view.spaces, layout ? { layout, live } : undefined);
+  checkDisplays(view.spaces, monitors, all);
   const target = live.find(
     (w) =>
       w['window-id'] === view.focus?.id &&
@@ -121,6 +159,8 @@ export function plannedView(view: View, monitors: string[], all: Screen[], live:
   );
   const order = view.spaces.filter((s) => s !== target?.workspace);
   if (target) order.push(target.workspace);
+  // Leave old test desktops before showing new ones during a mixed-to-mixed switch.
+  if (mixedShop(view.spaces)) order.sort((a, b) => Number(shop.includes(a)) - Number(shop.includes(b)));
   const steps = order.map((s) => ['workspace', s]);
   if (target) steps.push(['focus', '--window-id', String(target['window-id'])]);
   return steps;
@@ -340,7 +380,7 @@ export class Arrangements {
             workspacePlan(this.trial.layout, all, live, 'shopping');
             shopIds.add(item.id);
           } else if (item.id === 'home') workspacePlan(this.trial.layout, all, live, 'home');
-          else plannedView(item, this.data.monitors, all, live);
+          else plannedView(item, this.data.monitors, all, live, this.trial.layout);
         } catch {
           broken.add(item.id);
         }
@@ -379,9 +419,29 @@ export class Arrangements {
     if (this.unavailable.has(current.id)) throw Error('Workspace unavailable');
     await this.save(editEntry(this.data, current.id, { ...current, slot, empty: false }));
   }
+  /** Keep cancellation separate from an invalid or failed save. */
+  private async choose(options: object): Promise<Edit | undefined> {
+    const { stdout } = await execute(panel, [JSON.stringify(options)], {
+      timeout: 180000,
+      signal: this.dialog.signal
+    });
+    if (this.dialog.signal.aborted || !stdout.trim()) return;
+    return JSON.parse(stdout);
+  }
   async edit(id?: string, slot?: number): Promise<void> {
     const item = id ? this.entry(id) : undefined;
     const snapshot = await capture();
+    let canCapture = true;
+    if (!item && mixedShop(snapshot.spaces)) {
+      try {
+        checkSharedWindows(snapshot.spaces, { layout: this.trial.layout, live: await windows('--all') });
+      } catch {
+        canCapture = false;
+      }
+    } else if (!item && same(snapshot.spaces, shop)) {
+      await this.refresh();
+      canCapture = this.online && !this.unavailable.has('shop');
+    }
     const options = {
       mode: item ? 'edit' : 'new',
       name: item?.name ?? '',
@@ -389,15 +449,12 @@ export class Arrangements {
       slot: slot ?? (item ? this.data.pins.indexOf(item.id) : this.data.pins.indexOf(null)),
       pins: this.data.pins.map((p) => (p ? this.entry(p).name : null)),
       displays: this.data.monitors,
+      partialShop: mixedShop(snapshot.spaces),
+      canCapture,
       shared: this.data.entries.some((e) => same(e.spaces, snapshot.spaces))
     };
-    const { stdout } = await execute(panel, [JSON.stringify(options)], {
-      timeout: 180000,
-      signal: this.dialog.signal
-    });
-    if (this.dialog.signal.aborted) return;
-    if (!stdout.trim()) return;
-    const edit: Edit = JSON.parse(stdout);
+    const edit = await this.choose(options);
+    if (!edit) return;
     if (item) {
       if (edit.slot >= 0) {
         await this.refresh();
@@ -415,24 +472,31 @@ export class Arrangements {
       await this.refresh();
       if (!this.online || this.unavailable.has('shop')) throw Error('Workspace unavailable');
     }
-    const next = markCurrent(editEntry(this.data, id, edit, view), id);
     if (process.env.DRY_RUN === '1') throw Error('Dry run');
     await claimSwitch();
     try {
       await this.profile();
       const before = await screens();
       if (!same(visible(before), snapshot.spaces)) throw Error('View changed during edit');
-      plannedView(snapshot, this.data.monitors, before, []);
+      checkDisplays(snapshot.spaces, this.data.monitors, before);
+      const ownership = mixedShop(view.spaces)
+        ? { layout: this.trial.layout, live: await windows('--all') }
+        : undefined;
+      const updated = editEntry(this.data, id, edit, view, ownership);
+      const next = edit.empty ? updated : markCurrent(updated, id);
       if (edit.empty) {
         const original = await readFile(config, 'utf8');
         const changed = addSpaces(original, view.spaces);
         await atomic(config, changed);
         try {
           await run('reload-config', '--no-gui');
-          await this.show(view, snapshot);
+          // Provision in the background. Only an explicit recall may switch workspaces.
+          const after = await screens();
+          checkDisplays(view.spaces, this.data.monitors, after);
+          if (!same(visible(after), snapshot.spaces)) throw Error('View changed during creation');
           await this.save(next);
+          this.unlisted = !next.entries.some((e) => same(e.spaces, snapshot.spaces));
         } catch (error) {
-          await this.restore(snapshot);
           await atomic(config, original);
           await run('reload-config', '--no-gui');
           throw error;
@@ -463,14 +527,19 @@ export class Arrangements {
       throw Error('Unexpected AeroSpace profile');
   }
   private async restore(snapshot: View): Promise<void> {
-    for (const s of snapshot.spaces) await run('workspace', s).catch(() => {});
+    const active = visible(await screens().catch(() => []));
+    const order = [...snapshot.spaces].sort((a, b) => Number(shop.includes(a)) - Number(shop.includes(b)));
+    for (const s of order) if (!active.includes(s)) await run('workspace', s).catch(() => {});
     // Do not steal focus during recovery. The user may already be typing.
   }
   private async show(view: View, original: View): Promise<void> {
     const [all, live] = await Promise.all([screens(), windows('--all')]);
-    const steps = plannedView(view, this.data.monitors, all, live);
+    const steps = plannedView(view, this.data.monitors, all, live, this.trial.layout);
     try {
-      for (const args of steps) await run(...args);
+      for (const args of steps) {
+        if (args[0] === 'workspace' && original.spaces.includes(args[1])) continue;
+        await run(...args);
+      }
       const focus = steps.find((s) => s[0] === 'focus');
       for (let i = 0; i < 8; i++) {
         await wait(160);
@@ -511,7 +580,6 @@ export class Arrangements {
 
   private async checkout(id: string): Promise<void> {
     const item = this.entry(id);
-    if (mixedShop(item.spaces)) throw Error('Partial Shop');
     if (same(item.spaces, shop)) await switchTrial(this.trial, 'shopping');
     else if (item.id === 'home') await switchTrial(this.trial, 'home');
     else {

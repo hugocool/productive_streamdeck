@@ -150,14 +150,15 @@ test('the default row follows focus, preserving Edge history and changing identi
   assert.equal(keyMap(home)[10].label, 'Back');
 });
 
-test('Edge puts Forward behind Back and keeps Find and adjacent tabs in place', () => {
+test('Edge opens a new search tab by default and puts page Find behind App', () => {
   const b = board('com.microsoft.edgemac');
   const actions = () =>
     keyMap(b)
       .slice(10, 14)
       .map((k) => k.action);
   b.layers.layer = 'home';
-  assert.deepEqual(actions(), ['back', 'find', 'prevTab', 'nextTab']);
+  assert.deepEqual(actions(), ['back', 'newTab', 'prevTab', 'nextTab']);
+  assert.equal(keyMap(b)[11].label, 'Search');
   b.layers.layer = 'app';
   assert.deepEqual(actions(), ['forward', 'find', 'prevTab', 'nextTab']);
   assert.equal(keyMap(b)[1].action, 'search');

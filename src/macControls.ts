@@ -122,7 +122,7 @@ export async function runControl(action: string, expectedApp: string, send = inv
   // Edge can ignore process-targeted synthetic key events even when macOS reports success.
   const menu =
     expectedApp === 'com.microsoft.edgemac' &&
-    ['back', 'forward', 'prevTab', 'nextTab', 'find'].includes(action);
+    ['back', 'forward', 'prevTab', 'nextTab', 'find', 'newTab'].includes(action);
   await send(helper, menu ? [action, expectedApp, 'menu'] : [action, expectedApp]);
 }
 

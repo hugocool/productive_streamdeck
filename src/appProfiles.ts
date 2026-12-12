@@ -21,7 +21,7 @@ const apps = new Map<string, Profile>([
     {
       name: 'Edge',
       row: [command('forward', 'Forward', 'forward'), find, ...tabs],
-      home: [command('back', 'Back', 'back'), find, ...tabs],
+      home: [command('back', 'Back', 'back'), command('newTab', 'Search', 'globe'), ...tabs],
       extra: newTab
     }
   ],

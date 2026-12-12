@@ -66,7 +66,7 @@ test('home, borrowed controls and picker occupy 15 keys with predictable positio
   assert.equal(home.length, 15);
   assert.deepEqual(
     home.slice(10).map((k) => k?.action),
-    ['back', 'find', 'prevTab', 'nextTab', 'app']
+    ['back', 'newTab', 'prevTab', 'nextTab', 'app']
   );
   assert.equal(home[1].action, 'search');
   state.layers.down(4, 0);
