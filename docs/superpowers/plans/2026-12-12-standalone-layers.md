@@ -13,3 +13,10 @@
 - Test stable window and app cycling with hidden, duplicate-process and stale-window fixtures.
 - Combine on-screen geometry with visible AeroSpace workspace membership and recheck before raising one exact window.
 - Verify a reversible focus round trip, the regression suite and hardware readiness.
+
+## Media controls
+
+- Test simultaneous Spotify and browser playback, paused sessions, foreground switches, stale sessions and explicit Mac fallback.
+- Resolve a single target at press time. Verify the player before each command and serialize commands through the existing audio queue.
+- Report the selected route. Avoid collecting track or tab details in logs.
+- Verify with simulated presses, a read-only live player check and the Deck regression suite. Leave transport unchanged during verification.
