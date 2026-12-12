@@ -1,12 +1,26 @@
+import { RealRunner } from './adapters/aerospaceRunner';
+import { resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { readlink, symlink, unlink, writeFile } from 'node:fs/promises';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 
 type Target = { targetId: string; windowId: number };
+type Layout = { homeId: number; homePid: number; shopPid: number; shopIds: number[]; monitors: string[] };
+type Screen = {
+  'monitor-id': number;
+  'monitor-name': string;
+  'workspace-is-visible': boolean;
+  workspace: string;
+};
+type WindowInfo = { 'window-id': number; 'app-pid': number; workspace: string };
 type Trial = {
+  layout: Layout;
+  eventId?: string;
   session: string;
   windows: (Target & { bounds: { left: number; top: number; width: number; height: number } })[];
 };
-type State = 'normal' | 'minimized' | 'fullscreen' | 'maximized';
+
 const endpoint = 'http://127.0.0.1:9333/json/version';
 
 /** A saved group is valid for one browser session and three exclusive windows. */
@@ -45,6 +59,15 @@ export async function loadTrial(): Promise<Trial | 'invalid' | undefined> {
   try {
     const data: Trial = JSON.parse(await readFile('state/edge-trial.json', 'utf8'));
     checkGroup(data, data.session, data.windows);
+    const m = data.layout;
+    if (
+      m.monitors.length !== 3 ||
+      new Set(m.monitors).size !== 3 ||
+      m.shopIds.length !== 3 ||
+      new Set([m.homeId, ...m.shopIds]).size !== 4 ||
+      ![m.homeId, m.homePid, m.shopPid, ...m.shopIds].every((x) => Number.isSafeInteger(x) && x > 0)
+    )
+      throw Error('Missing layout');
     return data;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT' ? undefined : 'invalid';
@@ -52,7 +75,7 @@ export async function loadTrial(): Promise<Trial | 'invalid' | undefined> {
 }
 
 /** Connect to the explicitly enrolled local browser. Commands never address a focused or guessed window. */
-export async function switchTrial(trial: Trial, action: string): Promise<boolean> {
+async function verifyBrowser(trial: Trial): Promise<void> {
   const response = await fetch(endpoint, { redirect: 'error', signal: AbortSignal.timeout(1500) });
   const version = (await response.json()) as { webSocketDebuggerUrl: string };
   const url = new URL(version.webSocketDebuggerUrl);
@@ -83,17 +106,16 @@ export async function switchTrial(trial: Trial, action: string): Promise<boolean
       ws.send(JSON.stringify({ id, method, params }));
     });
   }
-  async function verify(): Promise<State[]> {
+  async function verify(): Promise<void> {
     const result = await call('Target.getTargets', { filter: [{ type: 'page' }] });
     const pages = await Promise.all(
       result.targetInfos.map(async (target: { targetId: string }) => {
         const { targetId } = target;
-        const { windowId, bounds } = await call('Browser.getWindowForTarget', { targetId });
-        return { targetId, windowId, state: bounds.windowState as State };
+        const { windowId } = await call('Browser.getWindowForTarget', { targetId });
+        return { targetId, windowId };
       })
     );
     checkGroup(trial, url.pathname, pages);
-    return trial.windows.map((w) => pages.find((p) => p.targetId === w.targetId)!.state);
   }
   const timer = setTimeout(() => {
     fail();
@@ -107,54 +129,167 @@ export async function switchTrial(trial: Trial, action: string): Promise<boolean
         reject(Error('Edge unavailable'));
       };
     });
-    const states = await verify();
-    const hide =
-      action === 'stash' || (action === 'switch' && states.some((state) => state === 'fullscreen'));
-    const setState = async (windowState: State) => {
-      await Promise.all(
-        trial.windows.map(({ windowId }) =>
-          call('Browser.setWindowBounds', { windowId, bounds: { windowState } })
-        )
-      );
-    };
-    if (!hide && states.every((state) => state === 'fullscreen')) {
-      await call('Target.activateTarget', { targetId: trial.windows[0].targetId });
-      return true;
-    }
-    if (hide) {
-      // macOS may report minimized windows as maximized. Never restore the
-      // whole group just to minimize it a second time.
-      if (states.includes('fullscreen')) {
-        await Promise.all(
-          trial.windows.map(({ windowId }, i) =>
-            states[i] === 'fullscreen'
-              ? call('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } })
-              : undefined
-          )
-        );
-        await wait(1250);
-        await verify();
-      }
-      await setState('minimized');
-      await wait(400);
-      if ((await verify()).some((s) => s === 'fullscreen' || s === 'normal')) throw Error('Incomplete stash');
-      return false;
-    }
-    await setState('normal');
-    await wait(1250);
     await verify();
-    await Promise.all(
-      trial.windows.map(({ windowId, bounds }) => call('Browser.setWindowBounds', { windowId, bounds }))
-    );
-    await wait(400);
-    await verify();
-    await setState('fullscreen');
-    await wait(1400);
-    if (!(await verify()).every((state) => state === 'fullscreen')) throw Error('Incomplete full screen');
-    await call('Target.activateTarget', { targetId: trial.windows[0].targetId });
-    return true;
   } finally {
     clearTimeout(timer);
     ws.close();
   }
+}
+
+const order = [2, 3, 1];
+const name = (id: number, shop: boolean): string => (shop ? 'FF-Shop-' + id : String(id));
+
+/** Check monitor identity and ownership before revealing a task. Always allow a safe return. */
+export function workspacePlan(layout: Layout, screens: Screen[], windows: WindowInfo[], action: string) {
+  const visible = screens.filter((s) => s['workspace-is-visible']);
+  const showing = visible.some((s) => order.some((id) => s.workspace === name(id, true)));
+  const shop = action === 'shopping' || (action === 'switch' && !showing);
+  if (
+    !['home', 'shopping', 'switch'].includes(action) ||
+    visible.length !== 3 ||
+    !windows.some(
+      (w) => w['window-id'] === layout.homeId && w['app-pid'] === layout.homePid && w.workspace === '1'
+    )
+  )
+    throw Error('Home unavailable');
+  for (const id of order) {
+    const pinned = (task: boolean) =>
+      screens.some(
+        (s) =>
+          s['monitor-id'] === id &&
+          s['monitor-name'] === layout.monitors[id - 1] &&
+          s.workspace === name(id, task)
+      );
+    if (!pinned(false)) throw Error('Display changed');
+    if (shop) {
+      const members = windows.filter((w) => w.workspace === name(id, true));
+      if (
+        !pinned(true) ||
+        members.length !== 1 ||
+        members[0]['window-id'] !== layout.shopIds[id - 1] ||
+        members[0]['app-pid'] !== layout.shopPid
+      )
+        throw Error('Shop membership changed');
+    }
+  }
+  const focus = shop ? layout.shopIds[0] : layout.homeId;
+  return {
+    shop,
+    focus,
+    steps: [...order.map((i) => ['workspace', name(i, shop)]), ['focus', '--window-id', String(focus)]]
+  };
+}
+const runner = new RealRunner(2500);
+const run = (...args: string[]) => runner.run(args);
+async function screens(): Promise<Screen[]> {
+  return JSON.parse(
+    await run(
+      'list-workspaces',
+      '--all',
+      '--format',
+      '%{workspace} %{monitor-id} %{monitor-name} %{workspace-is-visible}',
+      '--json'
+    )
+  );
+}
+async function windows(scope: string): Promise<WindowInfo[]> {
+  return JSON.parse(
+    await run('list-windows', scope, '--format', '%{window-id} %{app-pid} %{workspace}', '--json')
+  );
+}
+/** Display the actual workspace selection even when another process switches. */
+export async function selectedTrial(): Promise<boolean | undefined> {
+  const visible = (await screens()).filter((s) => s['workspace-is-visible']);
+  for (const shop of [false, true])
+    if (
+      visible.length === 3 &&
+      order.every((i) => visible.some((s) => s['monitor-id'] === i && s.workspace === name(i, shop)))
+    )
+      return shop;
+  return undefined;
+}
+
+const switchLock = 'state/switch.lock';
+/** A dead process cannot hold a workspace switch across restarts. */
+async function claimSwitch(): Promise<void> {
+  try {
+    await symlink(String(process.pid), switchLock);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    const owner = Number(await readlink(switchLock));
+    if (!Number.isSafeInteger(owner) || owner < 1) throw error;
+    try {
+      process.kill(owner, 0);
+      throw error;
+    } catch (check) {
+      if ((check as NodeJS.ErrnoException).code !== 'ESRCH') throw check;
+    }
+    if ((await readlink(switchLock)) !== String(owner)) throw error;
+    await unlink(switchLock);
+    await symlink(String(process.pid), switchLock);
+  }
+}
+
+/** Never resize, minimize, close or relocate a window during a handoff. */
+export async function switchTrial(trial: Trial, action: string): Promise<boolean> {
+  if (process.env.DRY_RUN === '1') throw Error('Dry run');
+  await claimSwitch();
+  try {
+    if ((await run('config', '--config-path')).trim() !== resolve('state/trial-aerospace.toml'))
+      throw Error('Unexpected AeroSpace profile');
+    const [before, live, original] = await Promise.all([screens(), windows('--all'), windows('--focused')]);
+    const rollback = before.filter((s) => s['workspace-is-visible']).map((s) => ['workspace', s.workspace]);
+    if (original[0]) rollback.push(['focus', '--window-id', String(original[0]['window-id'])]);
+    const plan = workspacePlan(trial.layout, before, live, action);
+    if (plan.shop) await verifyBrowser(trial);
+    try {
+      for (const args of plan.steps) await run(...args);
+      for (let attempt = 0; attempt < 8; attempt++) {
+        await wait(150);
+        const [selected, focused] = await Promise.all([selectedTrial(), windows('--focused')]);
+        if (selected === plan.shop && focused[0]?.['window-id'] === plan.focus) return plan.shop;
+      }
+      throw Error('Focus not restored');
+    } catch (error) {
+      for (const step of rollback) await run(...step).catch(() => {});
+      throw error;
+    }
+  } finally {
+    await unlink(switchLock);
+  }
+}
+
+const inbox = resolve(homedir(), '.block-agent', 'handoff');
+/** Only read the opaque offer nonce, never private calendar text. */
+export async function pendingOffer(): Promise<string | undefined> {
+  try {
+    const offer = JSON.parse(await readFile(resolve(inbox, 'pending.json'), 'utf8'));
+    if (
+      offer.expires > Date.now() &&
+      typeof offer.token === 'string' &&
+      offer.token.length === 32 &&
+      Array.from(offer.token as string).every((c) => '0123456789abcdef'.includes(c))
+    )
+      return offer.token;
+  } catch {
+    return;
+  }
+}
+/** The first response from the Deck or native panel wins. */
+export async function answerOffer(token: string, choice: string): Promise<void> {
+  if (!token || token !== (await pendingOffer()) || !['stay', 'remind', 'accept'].includes(choice))
+    throw Error('Expired offer');
+  await writeFile(resolve(inbox, token + '.answer'), choice, { flag: 'wx', mode: 0o600 });
+}
+
+if (require.main === module) {
+  void (async () => {
+    const trial = await loadTrial();
+    if (!trial || trial === 'invalid') throw Error('Trial missing');
+    if (process.argv[3] && process.argv[3] !== trial.eventId) throw Error('Enrollment changed');
+    console.log((await switchTrial(trial, process.argv[2])) ? 'shop' : 'home');
+  })().catch(() => {
+    console.error('Workspace unavailable');
+    process.exitCode = 1;
+  });
 }

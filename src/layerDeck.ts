@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { StreamDeck } from '@elgato-stream-deck/node';
-import { loadTrial, switchTrial } from './edgeTrial';
+import { loadTrial, switchTrial, selectedTrial, pendingOffer, answerOffer } from './edgeTrial';
 import { Layers, modifiers, Picker, speechGesture, tabPage } from './core/layers';
 import { SavedViews } from './core/savedViews';
 import { Dictation } from './dictation';
@@ -23,7 +23,8 @@ export class LayerDeck {
   picker?: Picker;
   page = 0;
   trial?: Awaited<ReturnType<typeof loadTrial>>;
-  showingTrial = false;
+  showingTrial?: boolean;
+  pending?: string;
   volume?: string;
   private clearLevel?: NodeJS.Timeout;
   private audioFeedback?: number;
@@ -63,7 +64,22 @@ export class LayerDeck {
         this.repaint();
       }
     });
-    if (!this.trial)
+    if (this.trial && this.trial !== 'invalid') {
+      const refresh = async (): Promise<void> => {
+        if (this.working || this.refreshing || this.closed) return;
+        this.refreshing = true;
+        const [state, pending] = await Promise.all([selectedTrial().catch(() => undefined), pendingOffer()]);
+        this.refreshing = false;
+        if (!this.working && (state !== this.showingTrial || pending !== this.pending)) {
+          this.showingTrial = state;
+          this.pending = pending;
+          this.repaint();
+        }
+      };
+      await refresh();
+      if (this.closed) return;
+      this.checkViews = setInterval(refresh, 2000);
+    } else if (!this.trial)
       this.checkViews = setInterval(async () => {
         if (this.working || this.refreshing) return;
         this.refreshing = true;
@@ -251,11 +267,16 @@ export class LayerDeck {
   private async press(key: Key): Promise<void> {
     switch (key.action) {
       case 'shopping':
-      case 'pop':
-      case 'stash':
+      case 'home':
       case 'switch':
         if (this.trial && this.trial !== 'invalid')
           this.showingTrial = await switchTrial(this.trial, key.action);
+        return;
+      case 'accept':
+      case 'stay':
+      case 'remind':
+        await answerOffer(key.token!, key.action);
+        this.pending = undefined;
         return;
       case 'language':
         return this.voice.toggleLanguage();

@@ -191,8 +191,17 @@ test('trial keys replace offline actions only for an explicitly configured trial
     keyMap(deck)
       .slice(5, 9)
       .map((k) => k?.action),
-    ['shopping', 'stash', 'pop', 'switch']
+    ['home', 'shopping', undefined, 'switch']
   );
+  deck.pending = 'abc';
+  deck.layers.down(9, 0);
+  assert.deepEqual(
+    keyMap(deck)
+      .slice(10, 13)
+      .map((k) => k?.action),
+    ['stay', 'remind', 'accept']
+  );
+  deck.layers.up(9, 500);
   deck.trial = 'invalid';
   deck.views.slots = [{ name: 'Private' }];
   assert.equal(keyMap(deck)[5].action, 'error');
@@ -235,5 +244,60 @@ test('rapid audio keys run in order even during a workspace switch and report th
   } finally {
     controls.runControl = original;
     deck.close();
+  }
+});
+
+test('AeroSpace uses the original Home focus and only switches to the three enrolled windows', async () => {
+  const { workspacePlan } = await import('../dist/edgeTrial.js');
+  const spec = { homeId: 101, homePid: 11, shopPid: 22, shopIds: [201, 202, 203], monitors: ['a', 'b', 'c'] };
+  const screens = [1, 2, 3].flatMap((i) =>
+    [true, false].map((active) => ({
+      workspace: active ? String(i) : 'FF-Shop-' + i,
+      'monitor-id': i,
+      'monitor-name': spec.monitors[i - 1],
+      'workspace-is-visible': active
+    }))
+  );
+  const windows = [
+    { 'window-id': 101, 'app-pid': 11, workspace: '1' },
+    ...[1, 2, 3].map((i) => ({ 'window-id': 200 + i, 'app-pid': 22, workspace: 'FF-Shop-' + i }))
+  ];
+  const shop = workspacePlan(spec, screens, windows, 'switch');
+  assert.deepEqual(shop.steps, [
+    ['workspace', 'FF-Shop-2'],
+    ['workspace', 'FF-Shop-3'],
+    ['workspace', 'FF-Shop-1'],
+    ['focus', '--window-id', '201']
+  ]);
+  const active = screens.map((s) => ({ ...s, 'workspace-is-visible': !s['workspace-is-visible'] }));
+  const home = workspacePlan(spec, active, windows, 'switch');
+  assert.deepEqual(home.steps, [
+    ['workspace', '2'],
+    ['workspace', '3'],
+    ['workspace', '1'],
+    ['focus', '--window-id', '101']
+  ]);
+  assert.throws(() => workspacePlan(spec, screens, windows.slice(1), 'shopping'));
+  assert.throws(() => workspacePlan(spec, screens.slice(1), windows, 'shopping'));
+  assert.throws(() =>
+    workspacePlan(
+      spec,
+      screens,
+      [...windows, { 'window-id': 302, 'app-pid': 33, workspace: 'FF-Shop-2' }],
+      'shopping'
+    )
+  );
+  assert.equal(workspacePlan(spec, active, windows.slice(0, 1), 'home').focus, 101);
+});
+
+test('trial dry run stops before any file or AeroSpace mutation', async () => {
+  const { switchTrial } = await import('../dist/edgeTrial.js');
+  const previous = process.env.DRY_RUN;
+  try {
+    process.env.DRY_RUN = '1';
+    await assert.rejects(switchTrial({}, 'shopping'), { message: 'Dry run' });
+  } finally {
+    if (previous === undefined) delete process.env.DRY_RUN;
+    else process.env.DRY_RUN = previous;
   }
 });

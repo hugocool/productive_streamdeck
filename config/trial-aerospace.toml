@@ -1,0 +1,15 @@
+config-version = 2
+start-at-login = false
+automatically-unhide-macos-hidden-apps = false
+on-focused-monitor-changed = []
+persistent-workspaces = ["1","2","3"]
+[workspace-to-monitor-force-assignment]
+"1" = 1
+"2" = 2
+"3" = 3
+"FF-Shop-1" = 1
+"FF-Shop-2" = 2
+"FF-Shop-3" = 3
+[[on-window-detected]]
+run = "layout floating"
+[mode.main.binding]

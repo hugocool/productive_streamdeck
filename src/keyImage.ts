@@ -3,6 +3,10 @@ import { Key } from './keyMap';
 
 const icons: Record<string, string> = {
   dictate: 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6',
+  home: 'M2 11l10-9 10 9M5 10v11h5v-7h4v7h5V10',
+  stay: 'M6 4v16M18 4v16',
+  remind: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2',
+  accept: 'M3 15v6h18v-6M12 3v13M7 11l5-5 5-5',
   shopping: 'M4 8h16l1 13H3zM8 10V6a4 4 0 0 1 8 0v4',
   stash: 'M3 15v6h18v-6M12 3v13M7 11l5 5 5-5',
   pop: 'M3 15v6h18v-6M12 16V3M7 8l5-5 5 5',

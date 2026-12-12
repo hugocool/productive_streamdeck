@@ -10,6 +10,7 @@ export type Key = {
   dim?: boolean;
   slot?: number;
   tabId?: string;
+  token?: string;
   number?: number;
 };
 export type Board = {
@@ -21,6 +22,7 @@ export type Board = {
   page: number;
   trial?: unknown;
   showingTrial?: boolean;
+  pending?: string;
 };
 const labels: Record<string, string> = {
   dim: 'Dim',
@@ -109,9 +111,16 @@ export function keyMap(board: Board): Array<Key | null> {
   } else if (board.trial === 'invalid') {
     set(5, 'error', 'Expired');
   } else if (board.trial) {
-    keys[5] = { action: 'shopping', label: 'Shop', active: board.showingTrial };
-    set(6, 'stash', 'Stash');
-    set(7, 'pop', 'Pop');
+    keys[5] = { action: 'home', label: 'Home', active: board.showingTrial === false };
+    keys[6] = { action: 'shopping', label: 'Shop', active: board.showingTrial === true };
+    if (board.pending) {
+      keys[9]!.label = 'Next up';
+      if (layers.layer === 'work') {
+        keys[10] = { action: 'stay', label: 'Stay', token: board.pending };
+        keys[11] = { action: 'remind', label: 'Remind', token: board.pending };
+        keys[12] = { action: 'accept', label: 'Stash', token: board.pending };
+      }
+    }
     set(8, 'switch', 'Switch');
   } else {
     views.slots.forEach((view, slot) => {
