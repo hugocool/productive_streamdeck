@@ -1,4 +1,4 @@
-import { MediaRouter } from './media';
+import { MediaRouter, Player } from './media';
 import { profileFor } from './appProfiles';
 import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -52,6 +52,11 @@ async function invoke(file: string, args: string[]): Promise<string> {
 /** Query NSWorkspace without activating any app or enumerating windows. */
 export async function frontApp(): Promise<string> {
   return invoke(helper, ['front']);
+}
+
+/** Look up the active session without dispatching a transport command. */
+export function playingPlayer(front: string): Promise<Player | undefined> {
+  return media.playing(front, invoke);
 }
 
 /**

@@ -140,6 +140,12 @@ export class MediaRouter {
     return this.generation;
   }
 
+  /** Read only active sessions. A paused resume preference applies to taps alone. */
+  async playing(front: string, send: Send): Promise<Player | undefined> {
+    const target = await players(front, send, this.last);
+    return target?.playing ? target : undefined;
+  }
+
   /** One queue in LayerDeck serializes discovery, control and feedback. */
   async control(
     action: string,

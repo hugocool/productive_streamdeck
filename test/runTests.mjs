@@ -22,6 +22,7 @@ import './layers.test.mjs';
 import './profiles.test.mjs';
 import './macControls.test.mjs';
 import './media.test.mjs';
+import './playHold.test.mjs';
 import './dictation.test.mjs';
 import './arrangements.test.mjs';
 await run();

@@ -1,16 +1,35 @@
-import { cycle } from './windowCycle';
+import {
+  canReturn,
+  confirmRaise,
+  cycle,
+  focused,
+  playerWindow,
+  raiseWindow,
+  windowSnapshot,
+  WindowRef
+} from './windowCycle';
 import { profileFor } from './appProfiles';
 import { Arrangements } from './arrangements';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { StreamDeck } from '@elgato-stream-deck/node';
 import { loadTrial, switchTrial, pendingHandoff, answerOffer } from './edgeTrial';
-import { Layers, modifiers, Picker, speechGesture, tabPage } from './core/layers';
+import { holdMs, Layers, modifiers, Picker, speechGesture, tabPage } from './core/layers';
 import { SavedViews } from './core/savedViews';
 import { Dictation } from './dictation';
 import { Key, keyMap } from './keyMap';
 import { renderKey } from './keyImage';
-import { chooseTab, readTabs, runControl, watchFrontApp, media } from './macControls';
+import { chooseTab, readTabs, runControl, watchFrontApp, media, playingPlayer } from './macControls';
+
+type ReturnFocus = { source: WindowRef; revision: number };
+type PlayPress = {
+  index: number;
+  since: number;
+  revision: number | Promise<number | undefined>;
+  timer: NodeJS.Timeout;
+  held: boolean;
+  restore?: () => Promise<ReturnFocus | undefined>;
+};
 
 const promptName = `on run argv
   set answer to display dialog "Save the current monitors in slot " & (item 1 of argv) & "?" default answer (item 2 of argv) buttons {"Cancel", "Save"} default button "Save"
@@ -40,6 +59,8 @@ export class LayerDeck {
   private audioFeedback?: number;
   private clearFeedback?: NodeJS.Timeout;
   private audio = Promise.resolve();
+  private play?: PlayPress;
+  private returning?: Promise<ReturnFocus | undefined>;
   private generation = 0;
   private announced = false;
   private speechDown?: number;
@@ -281,31 +302,29 @@ export class LayerDeck {
       this.voice.cancel();
       return;
     }
-    if (['play', 'prevTrack', 'nextTrack', 'mute', 'volDown', 'volUp'].includes(key.action)) {
-      const origin = media.revision;
-      this.audio = this.audio
-        .then(async () => {
-          if (this.closed) return;
-          if (origin !== media.revision && key.action !== 'mute') throw Error('Focus changed');
-          const level = await runControl(key.action, this.app);
-          if (this.closed) return;
-          if (process.env.DECK_DIAGNOSTICS === '1') console.log('Audio complete', key.action, level ?? '');
-          if (key.action !== 'mute') this.player = media.label;
-          if (!level) {
-            this.flashTransport(index);
-            return;
-          }
-          this.levelAction = key.action;
-          this.volume = level;
-          clearTimeout(this.clearLevel);
-          this.clearLevel = setTimeout(() => {
-            this.volume = undefined;
-            this.player = undefined;
-            this.repaint();
-          }, 1500);
-          this.repaint();
-        })
-        .catch(() => this.failed(index));
+    if (key.action === 'play') {
+      if (this.play) return;
+      // During a previous return, the visible player is only a transient source.
+      const source = this.returning
+        ? this.returning.then((result) => result?.source)
+        : focused().catch(() => undefined);
+      const press: PlayPress = {
+        index,
+        since: now,
+        revision: this.returning ? this.returning.then((result) => result?.revision) : media.revision,
+        held: false,
+        timer: setTimeout(() => {
+          press.held = true;
+          void this.borrowPlayer(press, source).catch(() => {
+            if (this.play === press) this.failed(index);
+          });
+        }, holdMs)
+      };
+      this.play = press;
+      return;
+    }
+    if (['prevTrack', 'nextTrack', 'mute', 'volDown', 'volUp'].includes(key.action)) {
+      this.queueAudio(key.action, index, media.revision);
       return;
     }
     if (this.working) return;
@@ -321,6 +340,83 @@ export class LayerDeck {
       return;
     }
     this.dispatch(key, index);
+  }
+
+  /** Consume the hold even when discovery fails. Invalidate each pending read on release. */
+  private async borrowPlayer(press: PlayPress, original: Promise<WindowRef | undefined>): Promise<void> {
+    const revision = await press.revision;
+    if (revision === undefined) return;
+    const active = () =>
+      this.play === press && revision === media.revision && keyMap(this)[press.index]?.action === 'play';
+    await this.audio;
+    const source = await original;
+    if (!source || !active()) return;
+    const front = this.app;
+    const player = await playingPlayer(front);
+    if (!player || !active()) return;
+    const target = playerWindow(await windowSnapshot(), source, front, player);
+    if (!target || !active()) return;
+    const ownsFocus = () =>
+      media.revision === revision || (media.revision === revision + 1 && this.app === target.app);
+    const entered = raiseWindow(target.id, target.pid, source, 'raise-player')
+      .then(() => confirmRaise(source, target, ownsFocus, focused))
+      .catch(() => false);
+    // Install the return before awaiting AX. Even an immediate release must observe its result.
+    press.restore = async () => {
+      if (!(await entered) || !ownsFocus()) return;
+      const snapshot = await windowSnapshot();
+      if (!ownsFocus() || !canReturn(snapshot, target, source)) return;
+      await raiseWindow(source.id, source.pid, target);
+      const valid = () => ownsFocus() || (media.revision === revision + 2 && this.app === front);
+      const ready = () => this.closed || this.app === front;
+      if (await confirmRaise(target, source, valid, focused, ready)) return { source, revision: media.revision };
+    };
+  }
+
+  /** A delayed timer must never turn a long press into a tap. Disconnect cannot send Play. */
+  private releasePlay(now: number): void {
+    const press = this.play;
+    if (!press) return;
+    this.play = undefined;
+    clearTimeout(press.timer);
+    if (press.held) {
+      if (!press.restore) return;
+      const pending = press.restore().catch(() => undefined);
+      this.returning = pending;
+      void pending.then(() => {
+        if (this.returning === pending) this.returning = undefined;
+      });
+    } else if (!this.closed && now - press.since < holdMs && keyMap(this)[press.index]?.action === 'play') {
+      this.queueAudio('play', press.index, press.revision);
+    }
+  }
+
+  /** Serialize media actions against the foreground revision at key-down. */
+  private queueAudio(action: string, index: number, origin: PlayPress['revision']): void {
+    this.audio = this.audio
+      .then(async () => {
+        const revision = await origin;
+        if (this.closed) return;
+        if (revision !== media.revision && action !== 'mute') throw Error('Focus changed');
+        const level = await runControl(action, this.app);
+        if (this.closed) return;
+        if (process.env.DECK_DIAGNOSTICS === '1') console.log('Audio complete', action, level ?? '');
+        if (action !== 'mute') this.player = media.label;
+        if (!level) {
+          this.flashTransport(index);
+          return;
+        }
+        this.levelAction = action;
+        this.volume = level;
+        clearTimeout(this.clearLevel);
+        this.clearLevel = setTimeout(() => {
+          this.volume = undefined;
+          this.player = undefined;
+          this.repaint();
+        }, 1500);
+        this.repaint();
+      })
+      .catch(() => this.failed(index));
   }
 
   /** Flash only the transport icon without invalidating the next tap. */
@@ -379,6 +475,7 @@ export class LayerDeck {
 
   private up(index: number): void {
     const now = performance.now();
+    if (this.play?.index === index) this.releasePlay(now);
     if (index === 3 || modifiers[index]) clearTimeout(this.sleepTimer);
     if (this.held?.index === index) {
       const { key, timer } = this.held;
@@ -521,6 +618,7 @@ export class LayerDeck {
 
   close(): void {
     this.closed = true;
+    this.releasePlay(performance.now());
     this.book?.close?.();
     clearTimeout(this.clearNotice);
     clearTimeout(this.held?.timer);

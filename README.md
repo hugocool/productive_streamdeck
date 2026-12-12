@@ -33,6 +33,10 @@ Tap a rightmost key to latch its layer. Tap again to return home. Hold for 360 m
 
 Play, Previous track, Next, Softer and Louder resolve the same target. Among playing apps the focused player wins, followed by the last one controlled, then Now Playing. A deliberate Deck pause keeps that player available to resume while it stays focused. Play briefly displays the chosen app. The pressed volume key shows the level.
 
+**Tap Play** to toggle playback on release. **Hold Play for 360 ms** to bring the playing app forward where it already sits. Release to return to the exact window you were using. If you choose another window while holding, it keeps focus. A hold leaves playback alone, even when there is no eligible player.
+
+The player needs one identifiable window on the current displays. Hidden or minimized windows, other Spaces and ambiguous browser windows are skipped. The Deck neither selects a browser tab nor launches an app. This gesture restores keyboard focus only. A window brought forward on another monitor can remain visible there. Workspace pins and Previous stay unchanged.
+
 Spotify, Music and VLC use their own controls. Spotify desktop can control a Spotify Connect speaker. Its reported volume can differ from the speaker's by a point. Browser sessions and other players use the Mac output for volume in five-point steps, labeled Mac. Mac mute always controls the system output. Media commands without a matching supported Now Playing session fail without retrying another player. With no player, Softer and Louder adjust the Mac. The controller reads the local media session on each command and discards track metadata. It uses Homebrew media-control at the standard macOS prefix and requires macOS Automation access for direct players. Run media-control test after macOS upgrades.
 
 Spotlight remains global. App → Find targets the focused app. Set `DECK_DIAGNOSTICS=1` for local button and audio diagnostics.

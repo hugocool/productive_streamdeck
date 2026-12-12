@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { setTimeout as wait } from 'node:timers/promises';
 import { claimSwitch, switchLock } from './edgeTrial';
+import type { Player } from './media';
 
-type WindowRef = { id: number; pid: number };
+export type WindowRef = { id: number; pid: number };
 type Visible = WindowRef & { app: string; x: number; y: number };
 type Snapshot = { rows: Visible[]; focus: WindowRef };
 type Direction = 'nextApp' | 'nextWindow';
@@ -13,6 +14,48 @@ type Direction = 'nextApp' | 'nextWindow';
 /** A recycled ID in another process is a different window. */
 function same(a: WindowRef, b: WindowRef): boolean {
   return a.id === b.id && a.pid === b.pid;
+}
+
+/** AXRaise acknowledges dispatch. Observe the transition briefly, abandoning it on any third window. */
+export async function confirmRaise(
+  from: WindowRef,
+  to: WindowRef,
+  valid: () => boolean,
+  read: () => Promise<WindowRef>,
+  ready: () => boolean = () => true
+): Promise<boolean> {
+  const deadline = performance.now() + 330;
+  while (valid() && performance.now() < deadline) {
+    const current = await read();
+    if (!valid() || performance.now() >= deadline) return false;
+    if (same(current, to)) {
+      if (ready()) return true;
+    } else if (!same(current, from)) return false;
+    await wait(55);
+  }
+  return false;
+}
+
+/** The key-down window must still own focus. Never guess which tab or window is playing. */
+export function playerWindow(
+  { rows, focus }: Snapshot,
+  source: WindowRef,
+  front: string,
+  player: Player
+): Visible | undefined {
+  if (!player.playing || player.id === front || !same(source, focus)) return;
+  if (!rows.some((row) => same(row, source) && row.app === front)) return;
+  const targets = rows.filter((row) => row.pid === player.pid && row.app === player.id);
+  return targets.length === 1 ? targets[0] : undefined;
+}
+
+/** Returning requires the very same player window and a still-visible original window. */
+export function canReturn({ rows, focus }: Snapshot, player: WindowRef, source: WindowRef): boolean {
+  return (
+    same(focus, player) &&
+    rows.some((row) => same(row, player)) &&
+    rows.some((row) => same(row, source))
+  );
 }
 
 /** Spatial order is stable when a raise changes z-order. For app cycling
@@ -36,7 +79,7 @@ async function native(mode: 'focused' | 'visible'): Promise<string> {
 }
 
 /** Never fall back to a guessed focused window during a Space transition. */
-async function focused(): Promise<WindowRef> {
+export async function focused(): Promise<WindowRef> {
   const data = JSON.parse(await native('focused'));
   return { id: data['window-id'], pid: data['app-pid'] };
 }
@@ -47,17 +90,25 @@ export async function windowSnapshot(read = native, focusReader = focused): Prom
   return { rows: JSON.parse(live), focus };
 }
 
+/** The native helper checks visibility and exact source focus at the point of mutation. */
+export async function raiseWindow(
+  id: number,
+  pid: number,
+  source: WindowRef,
+  mode: 'raise' | 'raise-player' = 'raise'
+): Promise<void> {
+  await promisify(execFile)(
+    join(__dirname, 'deck-controls'),
+    [mode, String(source.id), String(source.pid), String(id), String(pid)],
+    { timeout: 1500 }
+  );
+}
+
 /** Reject races rather than following focus into a different arrangement. */
 export async function executeCycle(
   action: Direction,
   snapshot = windowSnapshot,
-  raise = async (id: number, pid: number, source: WindowRef) => {
-    await promisify(execFile)(
-      join(__dirname, 'deck-controls'),
-      ['raise', String(source.id), String(source.pid), String(id), String(pid)],
-      { timeout: 1500 }
-    );
-  },
+  raise = raiseWindow,
   read = focused
 ): Promise<boolean> {
   const before = await snapshot();

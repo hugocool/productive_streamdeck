@@ -83,6 +83,9 @@ test('home, borrowed controls and picker occupy 15 keys with predictable positio
 });
 
 test('USB chords resolve modifiers before actions and stale app keys are inert', async () => {
+  const { createRequire } = await import('node:module');
+  const controls = createRequire(import.meta.url)('../dist/macControls.js');
+  const watch = controls.watchFrontApp;
   const { LayerDeck } = await import('../dist/layerDeck.js');
   const { EventEmitter } = await import('node:events');
   const device = new EventEmitter();
@@ -95,6 +98,7 @@ test('USB chords resolve modifiers before actions and stale app keys are inert',
   };
   deck.views.load = deck.views.refresh = deck.voice.init = async () => {};
   try {
+    controls.watchFrontApp = () => () => {};
     await deck.start();
     deck.stopWatching();
     deck.app = 'com.microsoft.edgemac';
@@ -136,6 +140,7 @@ test('USB chords resolve modifiers before actions and stale app keys are inert',
     device.emit('up', 11);
     device.emit('up', 14);
   } finally {
+    controls.watchFrontApp = watch;
     deck.close();
   }
 });
@@ -234,6 +239,9 @@ test('trial keys replace offline actions only for an explicitly configured trial
 
 test('rapid audio keys run in order even during a workspace switch and report the system level', async () => {
   const { createRequire } = await import('node:module');
+  const windows = createRequire(import.meta.url)('../dist/windowCycle.js');
+  const focused = windows.focused;
+  windows.focused = async () => ({ id: 8, pid: 72 });
   const controls = createRequire(import.meta.url)('../dist/macControls.js');
   const { keyMap } = await import('../dist/keyMap.js');
   const { LayerDeck } = await import('../dist/layerDeck.js');
@@ -265,6 +273,7 @@ test('rapid audio keys run in order even during a workspace switch and report th
     assert.equal(calls.at(-1), 'mute');
     assert.equal(deck.audioFeedback, 2);
   } finally {
+    windows.focused = focused;
     controls.runControl = original;
     deck.close();
   }
@@ -327,6 +336,9 @@ test('trial dry run stops before any file or AeroSpace mutation', async () => {
 
 test('a queued media command cannot migrate to a newly focused player', async () => {
   const { createRequire } = await import('node:module');
+  const windows = createRequire(import.meta.url)('../dist/windowCycle.js');
+  const focused = windows.focused;
+  windows.focused = async () => ({ id: 8, pid: 72 });
   const controls = createRequire(import.meta.url)('../dist/macControls.js');
   const { keyMap } = await import('../dist/keyMap.js');
   const { LayerDeck } = await import('../dist/layerDeck.js');
@@ -348,6 +360,7 @@ test('a queued media command cannot migrate to a newly focused player', async ()
     assert.deepEqual(calls, []);
     assert.equal(deck.errorKey, 2);
   } finally {
+    windows.focused = focused;
     controls.runControl = original;
     deck.close();
   }
