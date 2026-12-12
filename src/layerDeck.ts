@@ -386,9 +386,10 @@ export class LayerDeck {
         if (this.book!.unlisted || !this.book!.data.current) return this.book!.edit();
         return this.book!.remember();
       case 'arrangement':
-      case 'previous':
         if (key.entry) await this.book!.recall(key.entry);
         return;
+      case 'previous':
+        return this.book!.recall();
       case 'previewBlock':
         this.book!.detail = this.book!.detail === key.entry ? undefined : key.entry;
         return;

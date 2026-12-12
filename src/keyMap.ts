@@ -81,7 +81,13 @@ function workKeys(board: Board, keys: Array<Key | null>, expanded: boolean): voi
     keys.fill(null);
     keys[9] = { action: 'work', label: 'Return', icon: 'exit', active: true };
   }
-  if (expanded && book.library) {
+  const offline = book.online === false;
+  if (!expanded && offline) {
+    keys[9]!.label = 'Work off';
+    keys[9]!.dim = true;
+    return;
+  }
+  if (!offline && expanded && book.library) {
     const pages = Math.ceil(entries.length / 9);
     const page = Math.min(book.page, pages - 1);
     entries.slice(page * 9, page * 9 + 9).forEach((item, i) => place(i, item.id));
@@ -91,11 +97,13 @@ function workKeys(board: Board, keys: Array<Key | null>, expanded: boolean): voi
     keys[14] = { action: 'library', icon: 'work', label: 'Work' };
     return;
   }
-  pins.forEach((id, slot) => {
-    const idx = slot + (expanded ? 0 : 5);
-    if (id) place(idx, id, slot);
-    else keys[idx] = { action: 'emptyPin', label: expanded ? 'Hold pin' : '', icon: 'pin', dim: true, slot };
-  });
+  if (!offline)
+    pins.forEach((id, slot) => {
+      const idx = slot + (expanded ? 0 : 5);
+      if (id) place(idx, id, slot);
+      else
+        keys[idx] = { action: 'emptyPin', label: expanded ? 'Hold pin' : '', icon: 'pin', dim: true, slot };
+    });
   const prev: Key = {
     action: 'previous',
     icon: 'switch',
@@ -108,7 +116,7 @@ function workKeys(board: Board, keys: Array<Key | null>, expanded: boolean): voi
     if (board.pending) keys[9]!.label = 'Next up';
     return;
   }
-  keys[4] = { action: 'create', icon: 'plus', label: 'New' };
+  if (!offline) keys[4] = { action: 'create', icon: 'plus', label: 'New' };
   const offered =
     board.pending && board.pendingId ? book.schedule.find((b) => b.id === board.pendingId) : undefined;
   const schedule = offered ? [offered, ...book.schedule.filter((b) => b !== offered)] : book.schedule;
@@ -134,8 +142,9 @@ function workKeys(board: Board, keys: Array<Key | null>, expanded: boolean): voi
   if (board.pending) {
     keys[10] = { action: 'stay', label: 'Stay', token: board.pending };
     keys[11] = { action: 'remind', label: 'Remind', token: board.pending };
-    if (offered || !board.pendingId) keys[12] = { action: 'accept', label: 'Stash', token: board.pending };
-  } else {
+    if (!offline && (offered || !board.pendingId))
+      keys[12] = { action: 'accept', label: 'Stash', token: board.pending };
+  } else if (!offline) {
     keys[10] = prev;
     keys[11] = {
       action: 'remember',
@@ -146,7 +155,7 @@ function workKeys(board: Board, keys: Array<Key | null>, expanded: boolean): voi
   }
   if (!offered && book.schedule.length > 4)
     keys[13] = { action: 'moreBlocks', icon: 'forward', label: 'More' };
-  keys[14] = { action: 'library', label: 'Library', icon: 'book' };
+  if (!offline) keys[14] = { action: 'library', label: 'Library', icon: 'book' };
 }
 
 /** Only expose commands for the app that owns the current focus. */

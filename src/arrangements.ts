@@ -371,8 +371,17 @@ export class Arrangements {
       throw error;
     }
   }
-  async recall(id: string): Promise<void> {
+  /** Resolve Previous after external switches without polling AeroSpace in the background. */
+  async recall(requested?: string): Promise<void> {
     if (process.env.DRY_RUN === '1') throw Error('Dry run');
+    await this.refresh();
+    if (!this.online) throw Error('Workspace manager unavailable');
+    const id = requested ?? (this.unlisted ? this.data.current : this.data.previous);
+    if (!id || (!this.unlisted && id === this.data.current)) return;
+    await this.checkout(id);
+  }
+
+  private async checkout(id: string): Promise<void> {
     const item = this.entry(id);
     if (mixedShop(item.spaces)) throw Error('Partial Shop');
     if (same(item.spaces, shop)) await switchTrial(this.trial, 'shopping');

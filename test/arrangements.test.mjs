@@ -208,3 +208,47 @@ test('calendar refresh is independent of the window manager', async () => {
   await book.refreshSchedule();
   assert.equal(book.online, false);
 });
+
+test('Previous resolves after a manual switch and cannot recall through an offline manager', async () => {
+  const book = new Arrangements({
+    layout: { homeId: 101, homePid: 11, shopIds: [201, 202, 203], shopPid: 22, monitors: monitorNames }
+  });
+  const calls = [];
+  book.refresh = async () => {
+    book.online = true;
+    book.data = markCurrent(book.data, 'shop');
+  };
+  book.checkout = async (id) => calls.push(id);
+  await book.recall();
+  assert.deepEqual(calls, ['home']);
+  await book.recall('shop');
+  assert.deepEqual(calls, ['home']);
+  book.refresh = async () => {
+    book.online = false;
+  };
+  await assert.rejects(book.recall('home'));
+  assert.deepEqual(calls, ['home']);
+});
+
+test('offline workspace keys never imply that Home, Shop or Stash can switch, while ordinary controls remain', () => {
+  const b = board();
+  b.book.online = false;
+  b.pending = 'abc';
+  const home = keyMap(b);
+  assert.equal(home[0].action, 'dictate');
+  assert.equal(home[2].action, 'play');
+  assert.equal(home[3], null);
+  assert.equal(home[5], null);
+  assert.equal(home[6], null);
+  assert.equal(home[9].label, 'Work off');
+  b.layers.down(9, 0);
+  const work = keyMap(b);
+  assert.equal(work[9].label, 'Return');
+  assert.deepEqual(
+    work.filter(Boolean).map((k) => k.action),
+    ['work', 'stay', 'remind']
+  );
+  b.layers.up(9, 700);
+  b.layers.down(14, 800);
+  assert.equal(keyMap(b)[8].action, 'nextWindow');
+});
