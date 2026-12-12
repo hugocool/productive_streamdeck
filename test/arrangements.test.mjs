@@ -252,3 +252,170 @@ test('offline workspace keys never imply that Home, Shop or Stash can switch, wh
   b.layers.down(14, 800);
   assert.equal(keyMap(b)[8].action, 'nextWindow');
 });
+
+function pinFixture() {
+  const trial = {
+    layout: { homeId: 101, homePid: 11, shopIds: [201, 202, 203], shopPid: 22, monitors: monitorNames },
+    session: 'browser',
+    windows: [1, 2, 3].map((i) => ({
+      targetId: String(i),
+      windowId: i,
+      bounds: { left: 0, top: 0, width: 100, height: 100 }
+    }))
+  };
+  const book = new Arrangements(trial);
+  const all = [
+    ...structuredClone(screens),
+    ...screens.map((s) => ({
+      ...s,
+      workspace: 'FF-Shop-' + s.workspace,
+      'workspace-is-visible': false
+    }))
+  ];
+  const live = [
+    { 'window-id': 101, 'app-pid': 11, workspace: '1' },
+    ...[1, 2, 3].map((i) => ({ 'window-id': 200 + i, 'app-pid': 22, workspace: 'FF-Shop-' + i }))
+  ];
+  book.snapshot = async () => ({ all, live });
+  book.browser = async () => {};
+  const writes = [];
+  book.persist = async (next) => writes.push(structuredClone(next));
+  return { book, trial, all, live, writes };
+}
+
+test('an extra Edge tab unpins Shop before recall without losing Library, history or other slots', async () => {
+  const { checkGroup } = await import('../dist/edgeTrial.js');
+  const { book, trial, writes } = pinFixture();
+  book.data = editEntry(book.data, 'other', { ...example, slot: 3 }, view);
+  const before = structuredClone(book.data);
+  book.browser = async () =>
+    checkGroup(trial, trial.session, [...trial.windows, { windowId: 2, targetId: '4' }]);
+  await book.refresh();
+  assert.deepEqual(book.data, { ...before, pins: ['home', null, null, 'other'] });
+  assert.deepEqual(writes, [book.data]);
+  const b = { ...board(), book };
+  assert.equal(keyMap(b)[6].action, 'emptyPin');
+  assert.equal(keyMap(b)[3], null);
+  b.layers.down(9, 0);
+  assert.equal(keyMap(b)[1].action, 'emptyPin');
+  book.library = true;
+  assert.equal(keyMap(b)[1].entry, 'shop');
+  assert.equal(keyMap(b)[1].dim, true);
+  let switched = false;
+  book.checkout = async () => {
+    switched = true;
+  };
+  await assert.rejects(book.recall('shop'));
+  assert.equal(switched, false);
+  book.browser = async () => {};
+  await book.refresh();
+  assert.equal(book.data.pins[1], null);
+  assert.equal(keyMap(b)[1].dim, false);
+  assert.equal(writes.length, 1);
+});
+
+test('missing workspace unpins only that target, including when it was the last pin', async () => {
+  const { book, writes } = pinFixture();
+  book.data = editEntry(book.data, 'gone', example, { spaces: ['gone1', 'gone2', 'gone3'] });
+  book.data.pins = [null, null, 'gone', null];
+  await book.refresh();
+  assert.deepEqual(book.data.pins, [null, null, null, null]);
+  assert.equal(book.data.entries.length, 3);
+  assert.equal(writes.length, 1);
+});
+
+test('temporary failures hide unavailable keys and preserve pin choices', async () => {
+  const { book, writes, all } = pinFixture();
+  const b = { ...board(), book };
+  book.browser = async () => {
+    throw Error('Disconnected');
+  };
+  await book.refresh();
+  assert.equal(keyMap(b)[5]?.entry, 'home');
+  assert.equal(keyMap(b)[6], null);
+  book.browser = async () => {};
+  await book.refresh();
+  assert.equal(keyMap(b)[6]?.entry, 'shop');
+  all[0]['monitor-name'] = 'another monitor';
+  await book.refresh();
+  assert.equal(keyMap(b)[5], null);
+  book.snapshot = async () => {
+    throw Error('Manager offline');
+  };
+  await book.refresh();
+  assert.equal(book.online, false);
+  assert.deepEqual(book.data.pins, start().pins);
+  assert.equal(writes.length, 0);
+});
+
+test('a late membership change drops the pin and leaves the original failure visible', async () => {
+  const { book, writes, live } = pinFixture();
+  book.checkout = async () => {
+    live.pop();
+    throw Error('Did not settle');
+  };
+  await assert.rejects(book.recall('shop'), { message: 'Did not settle' });
+  assert.equal(book.data.pins[1], null);
+  assert.equal(writes.length, 1);
+  assert.equal(book.data.current, 'home');
+});
+
+test('a transient command failure hides the shortcut until checked again, without losing its slot', async () => {
+  const { book, writes } = pinFixture();
+  book.checkout = async () => {
+    throw Error('Timeout');
+  };
+  await assert.rejects(book.recall('shop'));
+  assert.equal(book.unavailable.has('shop'), true);
+  assert.equal(book.data.pins[1], 'shop');
+  await book.refresh();
+  assert.equal(book.unavailable.has('shop'), false);
+  assert.equal(writes.length, 0);
+});
+
+test('partial manager startup cannot erase slots even when all screens are known', async () => {
+  const { book, all, writes } = pinFixture();
+  for (const live of [[], null, [{}]]) {
+    book.snapshot = async () => ({ all, live });
+    await book.refresh();
+    assert.equal(book.online, false);
+    assert.deepEqual(book.data.pins, start().pins);
+  }
+  assert.equal(writes.length, 0);
+});
+
+test('Home recall is independent of the browser and mixed views can still return safely', async () => {
+  const { book, all } = pinFixture();
+  all[1]['workspace-is-visible'] = false;
+  all[4]['workspace-is-visible'] = true;
+  let probes = 0;
+  book.browser = async () => {
+    probes++;
+  };
+  const calls = [];
+  book.checkout = async (id) => calls.push(id);
+  await book.recall('home');
+  assert.deepEqual(calls, ['home']);
+  assert.equal(probes, 0);
+});
+
+test('a copy of blocked Shop cannot displace a working shortcut', async () => {
+  const { book, writes } = pinFixture();
+  book.unavailable.add('shop');
+  const original = book.data.entries[1];
+  await assert.rejects(book.save(editEntry(book.data, 'copy', { ...example, slot: 0 }, original)));
+  assert.equal(writes.length, 0);
+  assert.equal(book.data.pins[0], 'home');
+});
+
+test('browser recheck needs no manager query and unpins Shop aliases without affecting Home', async () => {
+  const { book, trial } = pinFixture();
+  const { checkGroup } = await import('../dist/edgeTrial.js');
+  book.data = editEntry(book.data, 'copy', example, book.data.entries[1]);
+  await book.refresh();
+  book.snapshot = () => assert.fail('background manager query');
+  book.browser = async () => checkGroup(trial, trial.session, trial.windows.slice(1));
+  await book.checkBrowserPins();
+  assert.deepEqual(book.data.pins, ['home', null, null, null]);
+  assert.equal(book.data.entries.length, 3);
+});

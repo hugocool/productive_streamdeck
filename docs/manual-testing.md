@@ -1,5 +1,9 @@
 # Manual testing on real hardware
 
+## Standalone trial · unavailable pins
+
+Use an isolated enrollment with disposable windows. From Home, add a second tab to the middle trial window. Leave it open. Within one idle check, the Shop shortcut should disappear from both pin rows. Check that the other pins stay put and that Previous cannot target Shop. Work → Library should show a dim warning for Shop. Verify no workspace change and no window or tab loss. Restart the controller and verify the same shortcut stays unpinned. With the original exclusive membership restored, reopen Work and explicitly pin the Library entry. Check that a temporary manager outage hides keys without clearing slots. Keep this trial separate from the legacy global stash steps below.
+
 Checklist for validating the deck end to end. Automated coverage lives in `test/`; this is the part that needs AeroSpace, three monitors, and the Stream Deck. Record failures as evidence on the relevant tracker ticket (see map #2, ticket #4 for the current "what breaks" pass).
 
 ## Key map today (MAIN layer)

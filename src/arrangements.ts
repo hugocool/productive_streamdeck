@@ -7,6 +7,10 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import {
   focusWindow,
+  ChangedBrowser,
+  SwitchBusy,
+  verifyBrowser,
+  workspacePlan,
   claimSwitch,
   Layout,
   run,
@@ -212,6 +216,7 @@ export class Arrangements {
   schedule: Block[] = [];
   online = false;
   unlisted = false;
+  readonly unavailable = new Set<string>();
   private dialog = new AbortController();
   close(): void {
     this.dialog.abort();
@@ -230,11 +235,21 @@ export class Arrangements {
     }
     await this.refresh();
   }
-  private async save(next: Book): Promise<void> {
+  /** Write only the existing book format. Health observations stay in memory. */
+  private async persist(next: Book): Promise<void> {
     if (this.dialog.signal.aborted || process.env.DRY_RUN === '1' || !valid(next))
       throw Error('Refusing to persist');
     await mkdir('state', { recursive: true, mode: 0o700 });
     await atomic(file, JSON.stringify(next));
+  }
+  private async save(next: Book): Promise<void> {
+    for (const [slot, id] of next.pins.entries()) {
+      if (!id || id === this.data.pins[slot]) continue;
+      const item = next.entries.find((e) => e.id === id);
+      if (!item || this.unavailable.has(id) || (same(item.spaces, shop) && this.unavailable.has('shop')))
+        throw Error('Workspace unavailable');
+    }
+    await this.persist(next);
     this.data = next;
     this.unlisted = false;
   }
@@ -244,16 +259,107 @@ export class Arrangements {
       .catch(() => []);
     this.schedule = feed;
   }
-  async refresh(): Promise<void> {
+  /** Read the same pinned displays and window identities used by checkout, without executing a plan. */
+  private async snapshot(): Promise<{ all: Screen[]; live: WindowInfo[] }> {
+    const [all, live] = await Promise.all([screens(), windows('--all'), this.profile()]);
+    return { all, live };
+  }
+
+  /** Check only the enrolled process. A timeout is not proof of changed membership. */
+  private async browser(): Promise<void> {
+    await verifyBrowser(this.trial, 500);
+  }
+
+  /** Keep slot positions, Library and navigation history intact, including a mixed visible arrangement. */
+  private async removePins(ids: Set<string>): Promise<void> {
+    if (this.dialog.signal.aborted || process.env.DRY_RUN === '1') return;
+    if (!this.data.pins.some((id) => id && ids.has(id))) return;
+    const next = { ...this.data, pins: this.data.pins.map((id) => (id && ids.has(id) ? null : id)) };
+    await this.persist(next);
+    this.data = next;
+  }
+
+  /** Check browser membership once for every shortcut that references the same three test windows. */
+  private async browserStatus(): Promise<'ready' | 'changed' | 'offline'> {
     try {
-      const all = await screens();
+      await this.browser();
+      return 'ready';
+    } catch (e) {
+      return e instanceof ChangedBrowser ? 'changed' : 'offline';
+    }
+  }
+
+  /** A tab can change while the Deck is idle. Never wake AeroSpace or switch windows here. */
+  async checkBrowserPins(): Promise<void> {
+    const related = this.data.entries.filter((e) => same(e.spaces, shop));
+    if (!this.online || !related.some((e) => this.data.pins.includes(e.id))) return;
+    const state = await this.browserStatus();
+    for (const e of related) {
+      if (state === 'ready') this.unavailable.delete(e.id);
+      else this.unavailable.add(e.id);
+    }
+    if (state === 'changed') await this.removePins(new Set(related.map((e) => e.id)));
+  }
+
+  /** Only stable display mappings can provide evidence against an individual shortcut. */
+  async refresh(checkBrowser = true): Promise<void> {
+    try {
+      const { all, live } = await this.snapshot();
+      if (
+        !Array.isArray(live) ||
+        !live.length ||
+        !live.every(
+          (w) =>
+            w &&
+            Number.isSafeInteger(w['window-id']) &&
+            Number.isSafeInteger(w['app-pid']) &&
+            typeof w.workspace === 'string'
+        )
+      )
+        throw Error('Incomplete window snapshot');
       const selected = visible(all);
-      this.online = selected.length === 3;
+      if (
+        selected.length !== 3 ||
+        !this.data.monitors.every((name, i) =>
+          all.some(
+            (s) => s['workspace-is-visible'] && s['monitor-id'] === i + 1 && s['monitor-name'] === name
+          )
+        )
+      )
+        throw Error('Display mapping changed');
       const match =
         this.data.entries.find((e) => same(e.spaces, selected) && e.id === this.data.current) ??
         this.data.entries.find((e) => same(e.spaces, selected));
       this.unlisted = !match;
       if (match) this.data = markCurrent(this.data, match.id);
+      const broken = new Set<string>();
+      const shopIds = new Set<string>();
+      for (const item of this.data.entries) {
+        try {
+          if (same(item.spaces, shop)) {
+            workspacePlan(this.trial.layout, all, live, 'shopping');
+            shopIds.add(item.id);
+          } else if (item.id === 'home') workspacePlan(this.trial.layout, all, live, 'home');
+          else plannedView(item, this.data.monitors, all, live);
+        } catch {
+          broken.add(item.id);
+        }
+      }
+      const state = !checkBrowser
+        ? this.unavailable.has('shop')
+          ? 'offline'
+          : 'ready'
+        : shopIds.size
+          ? await this.browserStatus()
+          : 'ready';
+      this.unavailable.clear();
+      for (const id of broken) this.unavailable.add(id);
+      for (const id of shopIds) {
+        if (state !== 'ready') this.unavailable.add(id);
+        if (state === 'changed') broken.add(id);
+      }
+      await this.removePins(broken);
+      this.online = true;
     } catch {
       this.online = false;
     }
@@ -270,6 +376,7 @@ export class Arrangements {
     if (this.unlisted) return this.edit(undefined, slot);
     if (this.data.pins[slot] !== null || !this.data.current) throw Error('Pin unavailable');
     const current = this.entry(this.data.current);
+    if (this.unavailable.has(current.id)) throw Error('Workspace unavailable');
     await this.save(editEntry(this.data, current.id, { ...current, slot, empty: false }));
   }
   async edit(id?: string, slot?: number): Promise<void> {
@@ -292,6 +399,10 @@ export class Arrangements {
     if (!stdout.trim()) return;
     const edit: Edit = JSON.parse(stdout);
     if (item) {
+      if (edit.slot >= 0) {
+        await this.refresh();
+        if (!this.online || this.unavailable.has(item.id)) throw Error('Workspace unavailable');
+      }
       await this.save(editEntry(this.data, item.id, edit));
       return;
     }
@@ -300,6 +411,10 @@ export class Arrangements {
   async create(edit: Edit, snapshot: View): Promise<void> {
     const id = randomUUID();
     const view = edit.empty ? { spaces: [1, 2, 3].map((i) => 'FF-' + id + '-' + i) } : snapshot;
+    if (same(view.spaces, shop)) {
+      await this.refresh();
+      if (!this.online || this.unavailable.has('shop')) throw Error('Workspace unavailable');
+    }
     const next = markCurrent(editEntry(this.data, id, edit, view), id);
     if (process.env.DRY_RUN === '1') throw Error('Dry run');
     await claimSwitch();
@@ -374,11 +489,24 @@ export class Arrangements {
   /** Resolve Previous after external switches without polling AeroSpace in the background. */
   async recall(requested?: string): Promise<void> {
     if (process.env.DRY_RUN === '1') throw Error('Dry run');
-    await this.refresh();
+    // Checkout has its own final browser guard. Keep Home independent of Edge.
+    await this.refresh(false);
     if (!this.online) throw Error('Workspace manager unavailable');
     const id = requested ?? (this.unlisted ? this.data.current : this.data.previous);
     if (!id || (!this.unlisted && id === this.data.current)) return;
-    await this.checkout(id);
+    if (this.unavailable.has(id)) throw Error('Workspace unavailable');
+    try {
+      await this.checkout(id);
+    } catch (error) {
+      if (!(error instanceof SwitchBusy)) {
+        await this.refresh();
+        // A timeout alone only suspends the shortcut until the next health check.
+        this.unavailable.add(id);
+      }
+      throw error;
+    }
+    await this.save(markCurrent(this.data, id));
+    this.library = false;
   }
 
   private async checkout(id: string): Promise<void> {
@@ -395,7 +523,5 @@ export class Arrangements {
         await unlink(switchLock);
       }
     }
-    await this.save(markCurrent(this.data, id));
-    this.library = false;
   }
 }

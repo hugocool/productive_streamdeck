@@ -64,8 +64,14 @@ function workKeys(board: Board, keys: Array<Key | null>, expanded: boolean): voi
   const { entries, pins } = book.data;
   const current = book.unlisted ? undefined : book.data.current;
   const previous = book.unlisted ? book.data.current : book.data.previous;
+  const blocked = (id: string) => book.unavailable?.has(id) === true;
   const place = (idx: number, id: string, slot?: number) => {
     const item = entries.find((e) => e.id === id)!;
+    if (blocked(id)) {
+      if (slot === undefined)
+        keys[idx] = { action: 'unavailable', label: item.name, entry: id, icon: 'error', dim: true };
+      return;
+    }
     keys[idx] = {
       action: 'arrangement',
       icon: item.icon,
@@ -104,13 +110,16 @@ function workKeys(board: Board, keys: Array<Key | null>, expanded: boolean): voi
       else
         keys[idx] = { action: 'emptyPin', label: expanded ? 'Hold pin' : '', icon: 'pin', dim: true, slot };
     });
-  const prev: Key = {
-    action: 'previous',
-    icon: 'switch',
-    label: 'Previous',
-    entry: previous,
-    dim: !previous
-  };
+  const prev: Key | null =
+    previous && blocked(previous)
+      ? null
+      : {
+          action: 'previous',
+          icon: 'switch',
+          label: 'Previous',
+          entry: previous,
+          dim: !previous
+        };
   if (!expanded) {
     if (keys[3] === null) keys[3] = prev;
     if (board.pending) keys[9]!.label = 'Next up';
@@ -142,7 +151,7 @@ function workKeys(board: Board, keys: Array<Key | null>, expanded: boolean): voi
   if (board.pending) {
     keys[10] = { action: 'stay', label: 'Stay', token: board.pending };
     keys[11] = { action: 'remind', label: 'Remind', token: board.pending };
-    if (!offline && (offered || !board.pendingId))
+    if (!offline && (offered || !board.pendingId) && !(offered?.trial && blocked('shop')))
       keys[12] = { action: 'accept', label: 'Stash', token: board.pending };
   } else if (!offline) {
     keys[10] = prev;

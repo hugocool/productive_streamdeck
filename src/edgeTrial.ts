@@ -36,6 +36,12 @@ export type Trial = {
 
 const endpoint = 'http://127.0.0.1:9333/json/version';
 
+/** Only positive browser identity or membership evidence invalidates a saved pin. */
+export class ChangedBrowser extends Error {}
+
+/** Another checkout owns the lock. The destination itself may still be healthy. */
+export class SwitchBusy extends Error {}
+
 /** A saved group is valid for one browser session and three exclusive windows. */
 export function checkGroup(trial: Trial, session: string, pages: Target[]): void {
   if (
@@ -63,7 +69,7 @@ export function checkGroup(trial: Trial, session: string, pages: Target[]): void
       throw Error('Invalid trial geometry');
     const members = pages.filter((p) => p.windowId === entry.windowId);
     if (members.length !== 1 || members[0].targetId !== entry.targetId)
-      throw Error('Trial membership changed');
+      throw new ChangedBrowser('Trial membership changed');
   }
 }
 
@@ -88,12 +94,15 @@ export async function loadTrial(): Promise<Trial | 'invalid' | undefined> {
 }
 
 /** Connect to the explicitly enrolled local browser. Commands never address a focused or guessed window. */
-export async function verifyBrowser(trial: Trial): Promise<void> {
-  const response = await fetch(endpoint, { redirect: 'error', signal: AbortSignal.timeout(1500) });
+export async function verifyBrowser(trial: Trial, timeout = 15000): Promise<void> {
+  const response = await fetch(endpoint, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(Math.min(timeout, 1500))
+  });
   const version = (await response.json()) as { webSocketDebuggerUrl: string };
   const url = new URL(version.webSocketDebuggerUrl);
   if (url.origin !== 'ws://127.0.0.1:9333' || url.pathname !== trial.session)
-    throw Error('Different session');
+    throw new ChangedBrowser('Different session');
   const ws = new WebSocket(url);
   let sequence = 0;
   const pending = new Map<number, { resolve: (value: any) => void; reject: (reason: Error) => void }>();
@@ -133,7 +142,7 @@ export async function verifyBrowser(trial: Trial): Promise<void> {
   const timer = setTimeout(() => {
     fail();
     ws.close();
-  }, 15000);
+  }, timeout);
   try {
     await new Promise<void>((resolve, reject) => {
       ws.onopen = () => resolve();
@@ -259,7 +268,7 @@ export async function claimSwitch(): Promise<void> {
     if (!Number.isSafeInteger(owner) || owner < 1) throw error;
     try {
       process.kill(owner, 0);
-      throw error;
+      throw new SwitchBusy('Switch already in progress');
     } catch (check) {
       if ((check as NodeJS.ErrnoException).code !== 'ESRCH') throw check;
     }

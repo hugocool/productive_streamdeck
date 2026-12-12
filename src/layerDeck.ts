@@ -55,6 +55,9 @@ export class LayerDeck {
   private clearError?: NodeJS.Timeout;
   private stopWatching?: () => void;
   private checkViews?: NodeJS.Timeout;
+  private checkPins?: NodeJS.Timeout;
+  private pinRefresh?: Promise<void>;
+  private checkingWork = false;
 
   constructor(
     private device: StreamDeck,
@@ -98,6 +101,9 @@ export class LayerDeck {
         await refresh();
         if (this.closed) return;
         this.checkViews = setInterval(refresh, 2000);
+        this.checkPins = setInterval(() => {
+          if (!this.closed && !this.working && !this.pinRefresh) this.refreshPins(false);
+        }, 5000);
       }
     }
     this.device.on('down', (key) => this.input(key, true));
@@ -175,6 +181,28 @@ export class LayerDeck {
     this.drawing = false;
   }
 
+  /** Serialize health writes with the next explicit workspace action. Never poll AeroSpace on a timer. */
+  private refreshPins(full: boolean): void {
+    if (this.checkingWork) return;
+    this.checkingWork = full;
+    const book = this.book!;
+    const task = Promise.resolve(this.pinRefresh)
+      .then(() => {
+        if (!this.closed) return full ? book.refresh() : book.checkBrowserPins();
+      })
+      .catch(() => {
+        this.failed(9);
+      })
+      .finally(() => {
+        if (this.pinRefresh === task) {
+          this.pinRefresh = undefined;
+          this.checkingWork = false;
+        }
+        this.repaint();
+      });
+    this.pinRefresh = task;
+  }
+
   private down(index: number): void {
     const now = performance.now();
     clearTimeout(this.sleepTimer);
@@ -192,8 +220,12 @@ export class LayerDeck {
         this.held = undefined;
       }
       if (index === 9 && !this.working) {
-        const refresh = this.book ? this.book.refresh() : this.views.refresh();
-        void refresh.then(() => this.repaint()).catch(() => this.failed(index));
+        if (this.book) this.refreshPins(true);
+        else
+          void this.views
+            .refresh()
+            .then(() => this.repaint())
+            .catch(() => this.failed(index));
       }
       if (index === 9 && this.book) {
         this.book.library = false;
@@ -205,7 +237,7 @@ export class LayerDeck {
       return;
     }
     const key = keyMap(this)[index];
-    if (!key || key.action === 'error' || this.errorKey === index) return;
+    if (!key || key.action === 'error' || key.action === 'unavailable' || this.errorKey === index) return;
     if (process.env.DRY_RUN === '1' && key.action !== 'recall') return;
     // A quick modifier chord may precede the new image. Sensitive actions
     // always wait for the corresponding label to reach the device.
@@ -358,6 +390,23 @@ export class LayerDeck {
   }
 
   private async press(key: Key, index: number): Promise<void> {
+    if (
+      this.pinRefresh &&
+      [
+        'arrangement',
+        'previous',
+        'editEntry',
+        'remember',
+        'create',
+        'emptyPin',
+        'pinHere',
+        'accept'
+      ].includes(key.action)
+    ) {
+      await this.pinRefresh;
+      if (this.closed) return;
+      if (key.action === 'accept' && keyMap(this)[index]?.action !== 'accept') return;
+    }
     switch (key.action) {
       case 'nextApp':
       case 'nextWindow':
@@ -473,6 +522,7 @@ export class LayerDeck {
     clearTimeout(this.sleepTimer);
     this.stopWatching?.();
     clearInterval(this.checkViews);
+    clearInterval(this.checkPins);
     clearTimeout(this.clearError);
     this.voice.cancel();
     this.device.removeAllListeners('down');

@@ -19,3 +19,7 @@ A temporary media arrangement remains a design question. Holding Play could isol
 ## Constrained window management
 
 This supersedes the requirement for AeroSpace workspace membership during ordinary app cycling. The Mac owns visible window navigation. The controller checks the source and destination against on-screen geometry, process and window identity, raises a single eligible window, and checks the result. AeroSpace handles only explicit workspace operations and a startup status check. Calendar reads do not call the window manager. Never reassert a saved focus when Home is already visible. Never direct AeroSpace to focus a macOS native fullscreen window.
+
+## Pin availability
+
+Only usable arrangements belong on shortcut keys. Confirmed loss of a required workspace, enrolled window or exclusive browser membership removes the affected shortcut without changing other slots. The saved arrangement stays in Library for explicit re-pinning. A temporary service failure hides the shortcut until revalidation. No pin is mandatory. Checking whether a destination can be recalled must never execute the planned switch.
