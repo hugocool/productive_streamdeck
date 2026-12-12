@@ -62,21 +62,24 @@ if action == "bright" || action == "dim" {
 guard CGPreflightPostEventAccess() else { exit(1) }
 
 /// Spotlight's process can be active without presenting the search window.
-func spotlightFocused() -> Bool {
+enum SpotlightState { case hidden, visible, focused }
+
+func spotlightState() -> SpotlightState {
     guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Spotlight").first,
           let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
           windows.contains(where: { $0["kCGWindowOwnerPID"] as? pid_t == app.processIdentifier })
-    else { return false }
+    else { return .hidden }
     var element: CFTypeRef?
     let system = AXUIElementCreateSystemWide()
     guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &element) == .success,
-          let element else { return false }
+          let element else { return .visible }
     let field = element as! AXUIElement
     var pid: pid_t = 0
     var subrole: CFTypeRef?
-    return AXUIElementGetPid(field, &pid) == .success && pid == app.processIdentifier
+    let focused = AXUIElementGetPid(field, &pid) == .success && pid == app.processIdentifier
         && AXUIElementCopyAttributeValue(field, kAXSubroleAttribute as CFString, &subrole) == .success
         && subrole as? String == kAXSearchFieldSubrole
+    return focused ? .focused : .visible
 }
 
 /// Never send Command-Space when the user has disabled or reassigned it.
@@ -93,7 +96,15 @@ func hasSpotlightShortcut() -> Bool {
 if action == "spotlight" {
     guard let bundle = front?.bundleIdentifier, bundle != "com.apple.loginwindow",
           AXIsProcessTrusted(), hasSpotlightShortcut() else { exit(6) }
-    if spotlightFocused() { exit(0) }
+    // A visible panel may still be animating or exposing AX controls.
+    // The global shortcut is a toggle, so never post it in that state.
+    for _ in 0..<18 {
+        let state = spotlightState()
+        if state == .focused { exit(0) }
+        if state == .hidden { break }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    }
+    guard spotlightState() == .hidden else { exit(7) }
     for down in [true, false] {
         guard let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_Space), keyDown: down)
         else { exit(2) }
@@ -102,7 +113,7 @@ if action == "spotlight" {
     }
     for _ in 0..<40 {
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        if spotlightFocused() { exit(0) }
+        if spotlightState() == .focused { exit(0) }
     }
     exit(7)
 }
