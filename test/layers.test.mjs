@@ -159,3 +159,70 @@ test('System has separate brightness controls and Sleep requires a deliberate ho
   assert.deepEqual(actions, ['sleep']);
   deck.close();
 });
+
+test('isolated trial rejects a moved tab, a mixed window or a stale session', async () => {
+  const { checkGroup } = await import('../dist/edgeTrial.js');
+  const windows = [1, 2, 3].map((i) => ({
+    windowId: i,
+    targetId: String(i),
+    bounds: { left: 500 * i, top: 0, width: 500, height: 500 }
+  }));
+  const spec = { session: 'edge', windows };
+  assert.doesNotThrow(() => checkGroup(spec, 'edge', windows));
+  assert.throws(() => checkGroup(spec, 'old', windows));
+  assert.throws(() => checkGroup(spec, 'edge', [...windows, { windowId: 3, targetId: 'other' }]));
+  assert.throws(() => checkGroup(spec, 'edge', [...windows.slice(1), { windowId: 4, targetId: '1' }]));
+});
+test('trial keys replace offline actions only for an explicitly configured trial', async () => {
+  const { keyMap } = await import('../dist/keyMap.js');
+  const deck = {
+    layers: new Layers(),
+    app: 'com.microsoft.edgemac',
+    voice: { state: 'idle', language: 'EN' },
+    views: { slots: [], online: false, current: -1 },
+    trial: true,
+    page: 0
+  };
+  assert.equal(keyMap(deck)[1].label, 'Spotlight');
+  assert.deepEqual(
+    keyMap(deck)
+      .slice(5, 9)
+      .map((k) => k?.action),
+    ['shopping', 'stash', 'pop', 'switch']
+  );
+  deck.layers.down(14, 0);
+  assert.equal(keyMap(deck)[10].action, 'find');
+});
+
+test('rapid audio keys run in order even during a workspace switch and report the system level', async () => {
+  const { createRequire } = await import('node:module');
+  const controls = createRequire(import.meta.url)('../dist/macControls.js');
+  const { keyMap } = await import('../dist/keyMap.js');
+  const { LayerDeck } = await import('../dist/layerDeck.js');
+  const { EventEmitter } = await import('node:events');
+  const deck = new LayerDeck(new EventEmitter(), () => assert.fail('Disconnect'));
+  const original = controls.runControl;
+  const calls = [];
+  controls.runControl = async (action) => {
+    calls.push(action);
+    await Promise.resolve();
+    if (action === 'volUp') return '24%';
+  };
+  try {
+    deck.working = true;
+    deck.layers.down(4, 0);
+    deck.layers.up(4, 1);
+    deck.rendered = keyMap(deck).map((k) => JSON.stringify(k));
+    for (const i of [5, 5, 6, 10, 11, 2]) {
+      deck.down(i);
+      deck.up(i);
+    }
+    await deck.audio;
+    assert.deepEqual(calls, ['volDown', 'volDown', 'volUp', 'prevTrack', 'nextTrack', 'play']);
+    assert.equal(keyMap(deck)[7].label, '24%');
+    assert.equal(deck.audioFeedback, 2);
+  } finally {
+    controls.runControl = original;
+    deck.close();
+  }
+});

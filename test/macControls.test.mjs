@@ -102,3 +102,17 @@ test('Spotlight and system volume use direct controls without keyboard shortcuts
     assert.equal(calls.shift()[0], '/usr/bin/osascript');
   }
 });
+
+test('transport addresses a running player while Spotlight and Find have separate routes', async () => {
+  const calls = [];
+  const send = async (file, args) => {
+    calls.push([file, ...args]);
+    return 'sent';
+  };
+  await runControl('play', 'com.microsoft.edgemac', send);
+  assert.equal(calls[0][0], '/usr/bin/osascript');
+  await runControl('find', 'com.microsoft.edgemac', send);
+  assert.equal(calls[1][1], 'find');
+  await runControl('search', 'com.microsoft.edgemac', send);
+  assert.equal(calls[2][2], 'com.apple.Spotlight');
+});

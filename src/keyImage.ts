@@ -3,10 +3,15 @@ import { Key } from './keyMap';
 
 const icons: Record<string, string> = {
   dictate: 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6',
+  shopping: 'M4 8h16l1 13H3zM8 10V6a4 4 0 0 1 8 0v4',
+  stash: 'M3 15v6h18v-6M12 3v13M7 11l5 5 5-5',
+  pop: 'M3 15v6h18v-6M12 16V3M7 8l5-5 5 5',
+  switch: 'M3 7h18l-5-5M21 17H3l5 5',
   search: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6',
   play: 'M4 4v16l10-8zM17 5v14M21 5v14',
   dim: 'M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M9 12h6M12 2v1M12 21v1M2 12h1M21 12h1M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1',
-  bright: 'M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M9 12h6M12 9v6M12 1v2M12 21v2M1 12h2M21 12h2M4 4l2 2M18 18l2 2M4 20l2-2M18 6l2-2',
+  bright:
+    'M18 12a6 6 0 1 1-12 0 6 6 0 1 1 12 0M9 12h6M12 9v6M12 1v2M12 21v2M1 12h2M21 12h2M4 4l2 2M18 18l2 2M4 20l2-2M18 6l2-2',
   sleep: 'M21 15A10 10 0 0 1 9 3a10 10 0 1 0 12 12Z',
   system: 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z',
   work: 'M2 6h8l2 3h10v11H2zM3 6V4h7l2 2h9',
@@ -35,7 +40,7 @@ icons.mute = speaker + 'M16 9l6 6m-6 0 6-6';
 icons.mic = icons.dictate;
 icons.prevPage = icons.back;
 icons.nextPage = icons.forward;
-icons.find = icons.search;
+icons.find = 'M3 4h18v16H3zM14 11a3 3 0 1 1-6 0 3 3 0 1 1 6 0M14 14l3 3';
 icons.retry = icons.refresh;
 
 /** Keep private titles out of markup and bound every label at key resolution. */
@@ -55,7 +60,7 @@ export async function renderKey(key: Key | null, size: number): Promise<Buffer> 
   const accent = key.active || key.dim ? fg : modifier ? '#91d6ff' : '#afedda';
   const label = escapeLabel(
     Array.from(key.label)
-      .slice(0, key.number ? 32 : 8)
+      .slice(0, key.number ? 32 : 9)
       .join('')
       .trim()
   );
@@ -66,7 +71,9 @@ export async function renderKey(key: Key | null, size: number): Promise<Buffer> 
       '" stroke="' +
       accent +
       '" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
-  const content = key.number ? '' : '<text x="36" y="59">' + label + '</text>';
+  const content = key.number
+    ? ''
+    : '<text x="36" y="59" font-size="' + (key.label.length > 8 ? 12 : 13) + '">' + label + '</text>';
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 72 72">' +
     '<rect width="72" height="72" fill="' +

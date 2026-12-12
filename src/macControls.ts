@@ -86,7 +86,7 @@ export function watchFrontApp(
 }
 
 /** The native helper verifies foreground ownership immediately before posting. */
-export async function runControl(action: string, expectedApp: string, send = invoke): Promise<void> {
+export async function runControl(action: string, expectedApp: string, send = invoke): Promise<string | void> {
   if (!supportsControl(action, expectedApp)) throw new Error('Unsupported app control');
   if (action === 'sleep') {
     await send('/usr/bin/pmset', ['sleepnow']);
@@ -96,6 +96,19 @@ export async function runControl(action: string, expectedApp: string, send = inv
     await send('/usr/bin/open', ['-b', 'com.apple.Spotlight']);
     return;
   }
+  if (action === 'play' || action === 'prevTrack' || action === 'nextTrack') {
+    const command = { play: 'playpause', prevTrack: 'previous track', nextTrack: 'next track' }[action];
+    // Only address an already running player. Never launch it from another key.
+    const result = await send('/usr/bin/osascript', [
+      '-e',
+      'if application id "com.spotify.client" is running then\n' +
+        '  tell application id "com.spotify.client" to ' +
+        command +
+        '\n' +
+        '  return "sent"\nend if'
+    ]);
+    if (result === 'sent') return;
+  }
   if (action === 'volDown' || action === 'volUp' || action === 'mute') {
     const script =
       action === 'mute'
@@ -103,8 +116,11 @@ export async function runControl(action: string, expectedApp: string, send = inv
         : 'set level to (output volume of (get volume settings)) ' +
           (action === 'volDown' ? '- 5' : '+ 5') +
           '\nif level < 0 then set level to 0\nif level > 100 then set level to 100\nset volume output volume level';
-    await send('/usr/bin/osascript', ['-e', script]);
-    return;
+    return send('/usr/bin/osascript', [
+      '-e',
+      script +
+        '\nif output muted of (get volume settings) then return "Muted"\nreturn (output volume of (get volume settings) as text) & "%"'
+    ]);
   }
   await send(helper, [action, expectedApp]);
 }

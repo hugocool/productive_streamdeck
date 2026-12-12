@@ -19,6 +19,9 @@ export type Board = {
   voice: Pick<Dictation, 'state' | 'language'> & { ready?: boolean };
   picker?: Picker;
   page: number;
+  trial?: unknown;
+  showingTrial?: boolean;
+  volume?: string;
 };
 const labels: Record<string, string> = {
   dim: 'Dim',
@@ -27,7 +30,7 @@ const labels: Record<string, string> = {
   system: 'System',
   work: 'Work',
   app: 'App',
-  search: 'Search',
+  search: 'Spotlight',
   play: 'Play',
   back: 'Back',
   forward: 'Forward',
@@ -95,6 +98,7 @@ export function keyMap(board: Board): Array<Key | null> {
   if (busy) set(3, 'cancel', 'Cancel');
   if (layers.layer === 'system') {
     controls(5, ['volDown', 'volUp', 'mute']);
+    if (board.volume) set(7, 'mute', board.volume);
     set(8, 'language', voice.language);
     if (!busy) set(3, 'sleep');
     controls(10, ['prevTrack', 'nextTrack', 'dim', 'bright']);
@@ -102,7 +106,13 @@ export function keyMap(board: Board): Array<Key | null> {
   }
   if (layers.layer === 'app') {
     if (app === 'com.microsoft.edgemac' && !busy) set(5, 'tabs');
-    controls(6, ['newTab', 'find']);
+    controls(6, ['newTab']);
+    controls(10, ['find', 'forward', 'prevTab', 'nextTab']);
+  } else if (board.trial) {
+    keys[5] = { action: 'shopping', label: 'Shop', active: board.showingTrial };
+    set(6, 'stash', 'Stash');
+    set(7, 'pop', 'Pop');
+    set(8, 'switch', 'Switch');
   } else {
     views.slots.forEach((view, slot) => {
       if (view)
@@ -116,6 +126,7 @@ export function keyMap(board: Board): Array<Key | null> {
     });
   }
   if (layers.layer === 'work') {
+    if (board.trial) return keys;
     if (!views.online) set(5, 'retry', 'Offline');
     else
       views.slots.forEach((_, slot) => {
@@ -123,7 +134,7 @@ export function keyMap(board: Board): Array<Key | null> {
       });
   } else if (supportsControl('mic', app)) {
     controls(10, ['mic', 'camera']);
-  } else {
+  } else if (layers.layer !== 'app') {
     controls(10, ['back', 'forward', 'prevTab', 'nextTab']);
   }
   return keys;

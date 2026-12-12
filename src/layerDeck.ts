@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { StreamDeck } from '@elgato-stream-deck/node';
+import { loadTrial, switchTrial } from './edgeTrial';
 import { Layers, modifiers, Picker, speechGesture, tabPage } from './core/layers';
 import { SavedViews } from './core/savedViews';
 import { Dictation } from './dictation';
@@ -21,6 +22,13 @@ export class LayerDeck {
   app = '';
   picker?: Picker;
   page = 0;
+  trial?: Awaited<ReturnType<typeof loadTrial>>;
+  showingTrial = false;
+  volume?: string;
+  private clearLevel?: NodeJS.Timeout;
+  private audioFeedback?: number;
+  private clearFeedback?: NodeJS.Timeout;
+  private audio = Promise.resolve();
   private generation = 0;
   private announced = false;
   private speechDown?: number;
@@ -28,6 +36,7 @@ export class LayerDeck {
   private working = false;
   private closed = false;
   private rendered: string[] = [];
+  private painted: string[] = [];
   private drawing = false;
   private inputs: { index: number; down: boolean }[] = [];
   private refreshing = false;
@@ -43,6 +52,7 @@ export class LayerDeck {
   ) {}
 
   async start(): Promise<void> {
+    this.trial = await loadTrial();
     await this.views.load();
     await Promise.all([this.voice.init(), this.views.refresh()]);
     if (this.closed) return;
@@ -98,11 +108,18 @@ export class LayerDeck {
       await Promise.all(
         keys.map(async (key, i) => {
           const signature = JSON.stringify(key);
-          if (signature === this.rendered[i]) return;
-          const pixels = await renderKey(key, this.device.ICON_SIZE);
+
+          const drawn =
+            key && this.audioFeedback === i && ['prevTrack', 'nextTrack', 'play'].includes(key.action)
+              ? { ...key, active: true }
+              : key;
+          const paint = JSON.stringify(drawn);
+          if (this.painted[i] === paint) return;
+          const pixels = await renderKey(drawn, this.device.ICON_SIZE);
           if (this.closed) return;
           await this.device.fillKeyBuffer(i, pixels, { format: 'rgb' });
           this.rendered[i] = signature;
+          this.painted[i] = paint;
         })
       );
       if (!this.closed && !this.announced && !this.dirty) {
@@ -133,6 +150,7 @@ export class LayerDeck {
         key.action
       );
     if (!chord && this.rendered[index] !== JSON.stringify(key)) return;
+    if (process.env.DECK_DIAGNOSTICS === '1') console.log('Deck press', index, key.action);
     if (key.action === 'dictate') {
       if (this.voice.state === 'unavailable') {
         void this.voice.init();
@@ -149,6 +167,30 @@ export class LayerDeck {
       this.voice.cancel();
       return;
     }
+    if (['play', 'prevTrack', 'nextTrack', 'mute', 'volDown', 'volUp'].includes(key.action)) {
+      this.audio = this.audio
+        .then(async () => {
+          if (this.closed) return;
+          const level = await runControl(key.action, this.app);
+          if (this.closed) return;
+          if (process.env.DECK_DIAGNOSTICS === '1') console.log('Audio complete', key.action, level ?? '');
+          if (!level) {
+            this.flashTransport(index);
+            return;
+          }
+          if (level) {
+            this.volume = level;
+            clearTimeout(this.clearLevel);
+            this.clearLevel = setTimeout(() => {
+              this.volume = undefined;
+              this.repaint();
+            }, 1500);
+            this.repaint();
+          }
+        })
+        .catch(() => this.failed(index));
+      return;
+    }
     if (this.working) return;
     if (key.action === 'sleep') {
       this.sleepTimer = setTimeout(() => {
@@ -160,22 +202,37 @@ export class LayerDeck {
     this.dispatch(key, index);
   }
 
+  /** Flash only the transport icon without invalidating the next tap. */
+  private flashTransport(index: number): void {
+    this.audioFeedback = index;
+    clearTimeout(this.clearFeedback);
+    this.clearFeedback = setTimeout(() => {
+      this.audioFeedback = undefined;
+      this.repaint();
+    }, 500);
+    this.repaint();
+  }
+
   private dispatch(key: Key, index: number): void {
     this.working = true;
     void this.press(key)
-      .catch(() => {
-        if (this.closed) return;
-        this.errorKey = index;
-        clearTimeout(this.clearError);
-        this.clearError = setTimeout(() => {
-          this.errorKey = undefined;
-          this.repaint();
-        }, 1200);
-      })
+      .catch(() => this.failed(index))
       .finally(() => {
         this.working = false;
         this.repaint();
       });
+  }
+
+  private failed(index: number): void {
+    if (this.closed) return;
+    if (process.env.DECK_DIAGNOSTICS === '1') console.log('Deck error', index);
+    this.errorKey = index;
+    clearTimeout(this.clearError);
+    this.clearError = setTimeout(() => {
+      this.errorKey = undefined;
+      this.repaint();
+    }, 1200);
+    this.repaint();
   }
 
   private up(index: number): void {
@@ -192,6 +249,12 @@ export class LayerDeck {
 
   private async press(key: Key): Promise<void> {
     switch (key.action) {
+      case 'shopping':
+      case 'pop':
+      case 'stash':
+      case 'switch':
+        if (this.trial) this.showingTrial = await switchTrial(this.trial, key.action);
+        return;
       case 'language':
         return this.voice.toggleLanguage();
       case 'retry':
@@ -235,12 +298,14 @@ export class LayerDeck {
         return;
       }
       default:
-        return runControl(key.action, this.app);
+        await runControl(key.action, this.app);
     }
   }
 
   close(): void {
     this.closed = true;
+    clearTimeout(this.clearFeedback);
+    clearTimeout(this.clearLevel);
     clearTimeout(this.sleepTimer);
     this.stopWatching?.();
     clearInterval(this.checkViews);
