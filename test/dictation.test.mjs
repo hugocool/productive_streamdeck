@@ -1,0 +1,54 @@
+import test from './testHarness.mjs';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import { Dictation } from '../dist/dictation.js';
+
+test('dictation stays disabled when the local helper is missing', async () => {
+  const voice = new Dictation(() => {}, '/missing/speech-helper');
+  await voice.init();
+  voice.start();
+  assert.equal(voice.state, 'unavailable');
+});
+
+test('dictation freezes the language, handles stop and ignores stale exits after cancel', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'deck-speech-'));
+  const helper = join(folder, 'fake');
+  await writeFile(
+    helper,
+    `#!/bin/sh
+if [ "$1" = "--probe" ]; then exit 0; fi
+if [ "$1" != "NL" ]; then exit 1; fi
+echo ready
+read action
+test "$action" = stop
+`,
+    { mode: 0o700 }
+  );
+  const voice = new Dictation(() => {}, helper);
+  try {
+    await voice.init();
+    assert.equal(voice.state, 'idle');
+    voice.toggleLanguage();
+    voice.start();
+    voice.toggleLanguage();
+    assert.equal(voice.state, 'recording');
+    assert.equal(voice.language, 'NL');
+    voice.cancel();
+    voice.start();
+    assert.equal(voice.ready, false);
+    for (let i = 0; i < 100 && !voice.ready; i++) await wait(10);
+    assert.equal(voice.ready, true);
+    assert.equal(voice.state, 'recording');
+    voice.stop();
+    assert.equal(voice.state, 'processing');
+    assert.equal(voice.ready, false);
+    for (let i = 0; i < 100 && voice.state === 'processing'; i++) await wait(10);
+    assert.equal(voice.state, 'idle');
+  } finally {
+    voice.cancel();
+    await rm(folder, { recursive: true, force: true });
+  }
+});

@@ -18,4 +18,7 @@ import './stateActions.test.mjs';
 import './statusServerPortSelection.test.mjs';
 import './streamDeckVisibility.test.mjs';
 
+import './layers.test.mjs';
+import './macControls.test.mjs';
+import './dictation.test.mjs';
 await run();

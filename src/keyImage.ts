@@ -1,0 +1,110 @@
+import sharp from 'sharp';
+import { Key } from './keyMap';
+
+const icons: Record<string, string> = {
+  dictate: 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6',
+  search: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6',
+  play: 'M4 4v16l10-8zM17 5v14M21 5v14',
+  system: 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z',
+  work: 'M2 6h8l2 3h10v11H2zM3 6V4h7l2 2h9',
+  app: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  tabs: 'M3 7h14v14H3zM7 3h14v14M3 11h14',
+  back: 'M21 12H3m8-8-8 8 8 8',
+  forward: 'M3 12h18m-8-8 8 8-8 8',
+  prevTab: 'M3 5h18v15H3zM3 9h18M14 12l-3 3 3 3',
+  nextTab: 'M3 5h18v15H3zM3 9h18M10 12l3 3-3 3',
+  newTab: 'M3 5h18v15H3zM3 9h18M12 12v5M9.5 14.5h5',
+  prevTrack: 'M5 4v16M20 5v14L8 12z',
+  nextTrack: 'M19 4v16M4 5v14l12-7z',
+  camera: 'M2 6h13v12H2zM15 10l7-4v12l-7-4',
+  language: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20',
+  save: 'M4 3h12l5 5v13H4zM8 3v7h8V3M8 21v-7h9v7',
+  recall: 'M2 4h20v14H2zM12 18v3M8 21h8M9 4v14',
+  refresh: 'M20 10a8 8 0 1 0-1 7M20 4v6h-6',
+  cancel: 'M5 5l14 14M5 19 19 5',
+  exit: 'M10 6l-6 6 6 6M4 12h11q6 0 6 7',
+  error: 'M12 3 2 21h20zM12 9v5M12 17v.4'
+};
+const speaker = 'M3 9h4l6-5v16l-6-5H3z';
+icons.volUp = speaker + 'M16 12h6M19 9v6';
+icons.volDown = speaker + 'M16 12h6';
+icons.mute = speaker + 'M16 9l6 6m-6 0 6-6';
+icons.mic = icons.dictate;
+icons.prevPage = icons.back;
+icons.nextPage = icons.forward;
+icons.find = icons.search;
+icons.retry = icons.refresh;
+
+/** Keep private titles out of markup and bound every label at key resolution. */
+function escapeLabel(text: string): string {
+  return Array.from(text, (char) => {
+    const point = char.codePointAt(0)!;
+    return point < 32 || point === 65534 || point === 65535 ? ' ' : '&#' + point + ';';
+  }).join('');
+}
+
+export async function renderKey(key: Key | null, size: number): Promise<Buffer> {
+  if (!key) return Buffer.alloc(size * size * 3);
+  const modifier = ['system', 'work', 'app'].includes(key.action);
+  const recording = key.action === 'dictate' && key.active;
+  const bg = recording ? '#b52432' : key.active ? '#a4f5c5' : modifier ? '#24394d' : '#101820';
+  const fg = key.dim ? '#8898a6' : key.active && !recording ? '#10211f' : '#f5f8ff';
+  const accent = key.active || key.dim ? fg : modifier ? '#91d6ff' : '#afedda';
+  const label = escapeLabel(
+    Array.from(key.label)
+      .slice(0, key.number ? 32 : 8)
+      .join('')
+      .trim()
+  );
+  const glyph = key.number
+    ? '<text x="36" y="21" font-size="16" fill="' + accent + '">' + key.number + '</text>'
+    : '<path transform="translate(20 8) scale(1.33)" d="' +
+      icons[key.action] +
+      '" stroke="' +
+      accent +
+      '" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+  const content = key.number ? '' : '<text x="36" y="59">' + label + '</text>';
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 72 72">' +
+    '<rect width="72" height="72" fill="' +
+    bg +
+    '"/><g text-anchor="middle" font-family="Helvetica Neue, sans-serif" font-weight="bold" font-size="13" fill="' +
+    fg +
+    '">' +
+    glyph +
+    content +
+    '</g></svg>';
+  const image = sharp(Buffer.from(svg)).resize(size, size);
+  if (key.number && label) {
+    // Let Pango wrap the title by glyph width, then crop to the two visible lines.
+    const text = '<span foreground="' + fg + '">' + label + '</span>';
+    const title = await sharp({
+      text: {
+        text,
+        font: 'Helvetica Neue Bold 13',
+        width: 66,
+        align: 'centre',
+        wrap: 'word-char',
+        rgba: true
+      }
+    })
+      .png()
+      .toBuffer({ resolveWithObject: true })
+      .catch(() => null);
+    if (!title) return image.removeAlpha().raw().toBuffer();
+    const height = Math.min(title.info.height, 30);
+    const input = await sharp(title.data)
+      .extract({ left: 0, top: 0, width: title.info.width, height })
+      .resize({ width: size - 4, height: Math.round(size * 0.45), fit: 'inside', withoutEnlargement: true })
+      .png()
+      .toBuffer({ resolveWithObject: true });
+    image.composite([
+      {
+        input: input.data,
+        left: Math.floor((size - input.info.width) / 2),
+        top: Math.floor(size * 0.64 - input.info.height / 2)
+      }
+    ]);
+  }
+  return image.removeAlpha().raw().toBuffer();
+}

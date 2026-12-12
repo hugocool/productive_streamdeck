@@ -15,7 +15,11 @@
     "test": "npm run build && node test/runTests.mjs",
     "check:deck": "npm run build && node dist/checkDeck.js",
     "install:mac": "bash scripts/install-mac.sh",
-    "aerospace:sync": "bash scripts/sync-aerospace.sh"
+    "aerospace:sync": "bash scripts/sync-aerospace.sh",
+    "build:controls": "swiftc -O native/controls/main.swift -o dist/deck-controls",
+    "build:dictation": "bash native/dictation/build.sh",
+    "build:deck": "npm run build && npm run build:controls && npm run build:dictation",
+    "deck": "node dist/standalone.js"
   },
   "keywords": [
     "streamdeck",
