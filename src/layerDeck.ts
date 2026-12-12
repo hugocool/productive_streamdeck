@@ -1,3 +1,4 @@
+import { cycle } from './windowCycle';
 import { Arrangements } from './arrangements';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -30,6 +31,8 @@ export class LayerDeck {
   pending?: string;
   pendingId?: string;
   volume?: string;
+  private notice?: { index: number; action: string; label: string };
+  private clearNotice?: NodeJS.Timeout;
   private clearLevel?: NodeJS.Timeout;
   private audioFeedback?: number;
   private clearFeedback?: NodeJS.Timeout;
@@ -135,6 +138,10 @@ export class LayerDeck {
     while (this.dirty && !this.closed) {
       this.dirty = false;
       const keys = keyMap(this);
+      if (this.notice && keys[this.notice.index]?.action === this.notice.action) {
+        const index = this.notice.index;
+        keys[index] = { ...keys[index]!, label: this.notice.label, dim: true };
+      }
       if (this.errorKey !== undefined) keys[this.errorKey] = { action: 'error', label: 'Failed' };
       await Promise.all(
         keys.map(async (key, i) => {
@@ -200,9 +207,18 @@ export class LayerDeck {
     // always wait for the corresponding label to reach the device.
     const chord =
       this.layers.momentary &&
-      ['tabs', 'volDown', 'volUp', 'mute', 'language', 'prevTrack', 'nextTrack', 'find', 'newTab'].includes(
-        key.action
-      );
+      [
+        'tabs',
+        'volDown',
+        'volUp',
+        'mute',
+        'language',
+        'prevTrack',
+        'nextTrack',
+        'nextApp',
+        'nextWindow',
+        'newTab'
+      ].includes(key.action);
     if (!chord && this.rendered[index] !== JSON.stringify(key)) return;
     if (process.env.DECK_DIAGNOSTICS === '1') console.log('Deck press', index, key.action);
     if (key.action === 'dictate') {
@@ -291,7 +307,7 @@ export class LayerDeck {
 
   private dispatch(key: Key, index: number): void {
     this.working = true;
-    void this.press(key)
+    void this.press(key, index)
       .catch(() => this.failed(index))
       .finally(() => {
         this.working = false;
@@ -330,8 +346,23 @@ export class LayerDeck {
     this.repaint();
   }
 
-  private async press(key: Key): Promise<void> {
+  private async press(key: Key, index: number): Promise<void> {
     switch (key.action) {
+      case 'nextApp':
+      case 'nextWindow':
+        if (!(await cycle(key.action)) && !this.closed) {
+          this.notice = {
+            index,
+            action: key.action,
+            label: key.action === 'nextApp' ? 'Only app' : 'Only win'
+          };
+          clearTimeout(this.clearNotice);
+          this.clearNotice = setTimeout(() => {
+            this.notice = undefined;
+            this.repaint();
+          }, 1000);
+        }
+        return;
       case 'create':
       case 'emptyPin':
         return this.book!.edit(undefined, key.slot);
@@ -423,6 +454,7 @@ export class LayerDeck {
   close(): void {
     this.closed = true;
     this.book?.close?.();
+    clearTimeout(this.clearNotice);
     clearTimeout(this.held?.timer);
     clearTimeout(this.clearFeedback);
     clearTimeout(this.clearLevel);

@@ -1,3 +1,4 @@
+import { profileFor } from './appProfiles';
 import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { join } from 'node:path';
@@ -21,16 +22,21 @@ const systemActions = new Set([
   'prevTrack',
   'nextTrack'
 ]);
-const browsers = new Set(['com.microsoft.edgemac', 'com.google.Chrome', 'com.apple.Safari']);
-const editors = new Set(['com.microsoft.VSCode', 'com.microsoft.VSCodeInsiders']);
 const meetings = new Set(['us.zoom.xos', 'com.microsoft.teams', 'com.microsoft.teams2']);
 
 /** Keep the displayed commands and executable command allowlist in sync. */
 export function supportsControl(action: string, app: string): boolean {
   if (systemActions.has(action)) return true;
   if (meetings.has(app)) return action === 'mic' || action === 'camera';
-  if (browsers.has(app)) return ['back', 'forward', 'newTab', 'find', 'prevTab', 'nextTab'].includes(action);
-  return editors.has(app) && ['prevTab', 'nextTab', 'find'].includes(action);
+  const profile = profileFor(app);
+  if (!profile) return false;
+  return (
+    profile.row.some((key) => key.action === action) ||
+    profile.extra?.action === action ||
+    (profile.extra?.action === 'newTab' &&
+      action === 'back' &&
+      profile.row.some((key) => key.action === 'forward'))
+  );
 }
 
 /** Avoid logging command arguments, browser responses or Apple Event errors. */

@@ -1,3 +1,4 @@
+import { profileFor } from './appProfiles';
 import type { Arrangements } from './arrangements';
 import { Layers, Picker, tabPage } from './core/layers';
 import { SavedViews } from './core/savedViews';
@@ -209,8 +210,16 @@ export function keyMap(board: Board): Array<Key | null> {
   }
   if (layers.layer === 'app') {
     if (app === 'com.microsoft.edgemac' && !busy) set(5, 'tabs');
-    controls(6, ['newTab']);
-    controls(10, ['find', 'forward', 'prevTab', 'nextTab']);
+    const profile = profileFor(app);
+    if (profile) {
+      keys[14]!.label = profile.name;
+      if (profile.extra) keys[6] = { ...profile.extra, token: app };
+      profile.row.forEach((key, i) => (keys[10 + i] = { ...key, token: app }));
+    }
+    if (!busy) {
+      set(7, 'nextApp', 'Next app');
+      set(8, 'nextWindow', 'Next win');
+    }
   } else if (board.book) {
     workKeys(board, keys, false);
   } else if (board.trial === 'invalid') {

@@ -57,3 +57,20 @@ Expect `summon-workspace task:demo`, `move-node-to-workspace --window-id <id> ta
 
 ## Artifacts to attach to a failure
 `debug/last-plan.json`, `debug/last-exec-log.json`, the controller's console output around the press, `aerospace list-windows --all --format '%{window-id}\t%{workspace}\t%{app-name}'`, and macOS + AeroSpace versions.
+
+## Standalone controller · App layer
+
+Tap the bottom-right App key to latch or hold to borrow. Its active label names the foreground profile. Tap again to leave. Spotlight stays on the top row. While dictating, finish or cancel before cycling.
+
+| Middle row | Action |
+| --- | --- |
+| First two keys | Edge tab picker, new tab or VS Code file picker where supported |
+| Next app | Step through distinct apps in the current arrangement. Return to the frontmost eligible window for each app. |
+| Next win | Step through individual eligible windows from left to right, then top to bottom, wrapping at the end. |
+
+The bottom row starts with local search or commands. Try Search and Switch in Slack, Find and Commands in VS Code, or Find and Actions in Figma. The full table lives in src/appProfiles.ts. App shortcuts assume default bindings. Unknown apps and Bitwarden have no local actions. Bitwarden is excluded from cycle targets.
+
+1. With two windows of one app, Next app reports Only app. Next win twice should restore the starting window.
+2. With two apps visible, press Next app. Check the lit profile name before testing the local search. Check that Spotlight stays global.
+3. Park a different workspace. Check the active workspaces before and after cycling. Only windows on visible AeroSpace workspaces that macOS reports onscreen with at least 64 by 48 points of overlap qualify. Minimized windows and parked edge slivers stay out. Covered windows can qualify.
+4. Cycle during a layout transition. If the source or target changes between snapshots the key reports Failed. Confirm no task launched and no window was relocated or closed.

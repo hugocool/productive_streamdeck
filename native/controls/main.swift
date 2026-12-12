@@ -27,6 +27,42 @@ if args.count == 2, args[1] == "front" {
     exit(0)
 }
 
+/// Only collect layer-zero geometry and process identities. A parked
+/// AeroSpace window can have a tiny sliver on an active display.
+struct VisibleWindow: Encodable {
+    let id: CGWindowID
+    let pid: pid_t
+    let app: String
+    let x, y: CGFloat
+}
+
+if args.count == 2, args[1] == "visible" {
+    var ids = [CGDirectDisplayID](repeating: 0, count: 32)
+    var count: UInt32 = 0
+    guard CGGetActiveDisplayList(32, &ids, &count) == .success,
+          let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                kCGNullWindowID) as? [[String: Any]]
+    else { exit(1) }
+    let displays = ids.prefix(Int(count)).map { CGDisplayBounds($0) }
+    let result = rows.compactMap { row -> VisibleWindow? in
+        guard row["kCGWindowLayer"] as? Int == 0,
+              let id = row["kCGWindowNumber"] as? CGWindowID,
+              let pid = row["kCGWindowOwnerPID"] as? pid_t,
+              let owner = NSRunningApplication(processIdentifier: pid),
+              owner.activationPolicy == .regular, !owner.isHidden,
+              let bundle = owner.bundleIdentifier, bundle != "com.bitwarden.desktop",
+              let bounds = row["kCGWindowBounds"] as? NSDictionary,
+              let box = CGRect(dictionaryRepresentation: bounds),
+              displays.contains(where: {
+                  let overlap = $0.intersection(box)
+                  return !overlap.isNull && overlap.width >= 64 && overlap.height >= 48
+              }) else { return nil }
+        return VisibleWindow(id: id, pid: pid, app: bundle, x: box.minX, y: box.minY)
+    }
+    FileHandle.standardOutput.write(try JSONEncoder().encode(result))
+    exit(0)
+}
+
 /// Read the native focused window identity without accessing its title or contents.
 /// Native full-screen windows can remain focused while AeroSpace reports no focus.
 if args.count == 2, args[1] == "focused" {
@@ -171,6 +207,18 @@ case "prevTrack": postMedia(18)
 case "back": postKey(kVK_ANSI_LeftBracket, .maskCommand)
 case "forward": postKey(kVK_ANSI_RightBracket, .maskCommand)
 case "newTab": postKey(kVK_ANSI_T, .maskCommand)
+case "cmdK": postKey(kVK_ANSI_K, .maskCommand)
+case "location": postKey(kVK_ANSI_L, .maskCommand)
+case "slackSearch": postKey(kVK_ANSI_G, .maskCommand)
+case "claudeSearch": postKey(kVK_ANSI_K, [.maskCommand, .maskShift])
+case "threads", "goDate": postKey(kVK_ANSI_T, [.maskCommand, .maskShift])
+case "chatSearch": postKey(kVK_ANSI_F, [.maskCommand, .maskAlternate])
+case "palette": postKey(kVK_ANSI_P, [.maskCommand, .maskShift])
+case "files": postKey(kVK_ANSI_P, .maskCommand)
+case "shortcuts": postKey(kVK_ANSI_Slash, .maskCommand)
+case "today": postKey(kVK_ANSI_T, .maskCommand)
+case "goFolder": postKey(kVK_ANSI_G, [.maskCommand, .maskShift])
+case "goPage": postKey(kVK_ANSI_G, [.maskCommand, .maskAlternate])
 case "find": postKey(kVK_ANSI_F, .maskCommand)
 case "prevTab":
     if editor { postKey(kVK_LeftArrow, [.maskCommand, .maskAlternate]) }

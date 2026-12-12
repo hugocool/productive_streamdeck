@@ -2,6 +2,10 @@ import sharp from 'sharp';
 import { Key } from './keyMap';
 
 const icons: Record<string, string> = {
+  nextApp: 'M2 3h7v7H2zM13 3h7v7h-7zM2 14h7v7H2zM13 17h9m-4-4 4 4-4 4',
+  nextWindow: 'M2 6h16v14H2zM6 3h15v12M2 10h16M7 15h7m-3-3 3 3-3 3',
+  commands: 'M3 4h18v16H3zM6 9l4 3-4 3M12 15h6',
+  filter: 'M2 4h20l-8 9v6l-4 2v-8z',
   calendar: 'M3 5h18v16H3zM7 2v6M17 2v6M3 10h18M8 14h2M14 14h2M8 17h2',
   code: 'M7 6l-5 6 5 6M17 6l5 6-5 6M14 3l-4 18',
   music: 'M9 17V5l12-3v12M9 17a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M21 14a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
