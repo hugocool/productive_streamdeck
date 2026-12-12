@@ -61,6 +61,52 @@ if action == "bright" || action == "dim" {
 }
 guard CGPreflightPostEventAccess() else { exit(1) }
 
+/// Spotlight's process can be active without presenting the search window.
+func spotlightFocused() -> Bool {
+    guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Spotlight").first,
+          let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+          windows.contains(where: { $0["kCGWindowOwnerPID"] as? pid_t == app.processIdentifier })
+    else { return false }
+    var element: CFTypeRef?
+    let system = AXUIElementCreateSystemWide()
+    guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &element) == .success,
+          let element else { return false }
+    let field = element as! AXUIElement
+    var pid: pid_t = 0
+    var subrole: CFTypeRef?
+    return AXUIElementGetPid(field, &pid) == .success && pid == app.processIdentifier
+        && AXUIElementCopyAttributeValue(field, kAXSubroleAttribute as CFString, &subrole) == .success
+        && subrole as? String == kAXSearchFieldSubrole
+}
+
+/// Never send Command-Space when the user has disabled or reassigned it.
+func hasSpotlightShortcut() -> Bool {
+    let prefs = UserDefaults.standard.persistentDomain(forName: "com.apple.symbolichotkeys")
+    guard let keys = prefs?["AppleSymbolicHotKeys"] as? [String: Any],
+          let shortcut = keys["64"] as? [String: Any] else { return true }
+    guard shortcut["enabled"] as? Bool == true,
+          let value = shortcut["value"] as? [String: Any],
+          let params = value["parameters"] as? [Int], params.count == 3 else { return false }
+    return params[1] == kVK_Space && params[2] == Int(CGEventFlags.maskCommand.rawValue)
+}
+
+if action == "spotlight" {
+    guard let bundle = front?.bundleIdentifier, bundle != "com.apple.loginwindow",
+          AXIsProcessTrusted(), hasSpotlightShortcut() else { exit(6) }
+    if spotlightFocused() { exit(0) }
+    for down in [true, false] {
+        guard let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_Space), keyDown: down)
+        else { exit(2) }
+        event.flags = .maskCommand
+        event.post(tap: .cghidEventTap)
+    }
+    for _ in 0..<40 {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        if spotlightFocused() { exit(0) }
+    }
+    exit(7)
+}
+
 /// macOS consumer keys (ev_keymap.h) are global, including on external audio outputs.
 func postMedia(_ key: Int) {
     for phase in [0xA, 0xB] {

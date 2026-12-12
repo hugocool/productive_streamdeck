@@ -93,7 +93,7 @@ export async function runControl(action: string, expectedApp: string, send = inv
     return;
   }
   if (action === 'search') {
-    await send('/usr/bin/open', ['-b', 'com.apple.Spotlight']);
+    await send(helper, ['spotlight', '']);
     return;
   }
   if (action === 'play' || action === 'prevTrack' || action === 'nextTrack') {

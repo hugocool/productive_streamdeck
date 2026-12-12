@@ -89,14 +89,22 @@ test('watcher delivers whole foreground identities and stops on cleanup', () => 
   assert.deepEqual(events, ['com.microsoft.edgemac', 'us.zoom.xos']);
 });
 
-test('Spotlight and system volume use direct controls without keyboard shortcuts', async () => {
+test('Spotlight requires verified search focus and volume keeps its independent route', async () => {
   const calls = [];
   const invoke = async (file, args) => {
     calls.push([file, ...args]);
     return '';
   };
   await runControl('search', 'com.microsoft.VSCode', invoke);
-  assert.deepEqual(calls.shift(), ['/usr/bin/open', '-b', 'com.apple.Spotlight']);
+  const [helper, ...args] = calls.shift();
+  assert.equal(helper, new URL('../dist/deck-controls', import.meta.url).pathname);
+  assert.deepEqual(args, ['spotlight', '']);
+  await assert.rejects(
+    runControl('search', '', async () => {
+      throw Error('Focus unavailable');
+    }),
+    { message: 'Focus unavailable' }
+  );
   for (const action of ['volDown', 'volUp', 'mute']) {
     await runControl(action, '', invoke);
     assert.equal(calls.shift()[0], '/usr/bin/osascript');
@@ -114,7 +122,7 @@ test('transport addresses a running player while Spotlight and Find have separat
   await runControl('find', 'com.microsoft.edgemac', send);
   assert.equal(calls[1][1], 'find');
   await runControl('search', 'com.microsoft.edgemac', send);
-  assert.equal(calls[2][2], 'com.apple.Spotlight');
+  assert.deepEqual(calls[2].slice(1), ['spotlight', '']);
 });
 
 test('each transport key sends one distinct command to Spotify, falling back only when absent', async () => {
