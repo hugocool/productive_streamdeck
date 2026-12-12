@@ -33,9 +33,7 @@ export function supportsControl(action: string, app: string): boolean {
   return (
     profile.row.some((key) => key.action === action) ||
     profile.extra?.action === action ||
-    (profile.extra?.action === 'newTab' &&
-      action === 'back' &&
-      profile.row.some((key) => key.action === 'forward'))
+    profile.home?.some((key) => key.action === action) === true
   );
 }
 

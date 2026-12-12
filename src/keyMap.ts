@@ -208,15 +208,18 @@ export function keyMap(board: Board): Array<Key | null> {
     workKeys(board, keys, true);
     return keys;
   }
+  const profile = profileFor(app);
+  if (profile && (layers.layer === 'home' || layers.layer === 'app')) {
+    const row = layers.layer === 'home' ? (profile.home ?? profile.row) : profile.row;
+    row.forEach((key, i) => (keys[10 + i] = { ...key, token: app }));
+  }
   if (layers.layer === 'app') {
     if (app === 'com.microsoft.edgemac' && !busy) set(5, 'tabs');
-    const profile = profileFor(app);
     if (profile) {
       keys[14]!.label = profile.name;
       if (profile.extra) keys[6] = { ...profile.extra, token: app };
-      profile.row.forEach((key, i) => (keys[10 + i] = { ...key, token: app }));
     }
-    if (!busy) {
+    if (!busy && app && app !== 'com.bitwarden.desktop') {
       set(7, 'nextApp', 'Next app');
       set(8, 'nextWindow', 'Next win');
     }
@@ -257,8 +260,6 @@ export function keyMap(board: Board): Array<Key | null> {
       });
   } else if (supportsControl('mic', app)) {
     controls(10, ['mic', 'camera']);
-  } else if (layers.layer !== 'app') {
-    controls(10, ['back', 'forward', 'prevTab', 'nextTab']);
   }
   return keys;
 }

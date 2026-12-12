@@ -48,6 +48,7 @@ test('inactive commands are refused and private or unknown apps have no profile'
     const keys = keyMap(board(id));
     assert.equal(keys[14].label, 'App');
     assert.deepEqual(keys.slice(10, 14), [null, null, null, null]);
+    if (id === 'com.bitwarden.desktop') assert.deepEqual(keys.slice(7, 9), [null, null]);
     await assert.rejects(runControl('find', id));
   }
   const slack = keyMap(board('com.tinyspeck.slackmacgap'));
@@ -119,4 +120,38 @@ test('a changing foreground or a newly hidden target cancels the switch before f
     true
   );
   assert.deepEqual(calls, [9]);
+});
+
+test('the default row follows focus, preserving Edge history and changing identity even for identical Find keys', () => {
+  const home = board('com.microsoft.VSCode');
+  home.layers.layer = 'home';
+  const code = keyMap(home);
+  assert.deepEqual(
+    code.slice(10, 14).map((key) => key?.label),
+    ['Find', 'Commands', 'Prev tab', 'Next tab']
+  );
+  home.app = 'com.figma.Desktop';
+  const figma = keyMap(home);
+  assert.notDeepEqual(code[10], figma[10]);
+  assert.equal(figma[11].label, 'Actions');
+  home.app = 'com.microsoft.edgemac';
+  assert.equal(keyMap(home)[10].label, 'Back');
+});
+
+test('fresh standalone installs acquire and release the cycle lock before any saved view', async () => {
+  const { mkdtemp, readdir, rmdir } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { cycle } = await import('../dist/windowCycle.js');
+  const dir = await mkdtemp(join(tmpdir(), 'deck-cycle-'));
+  const initial = process.cwd();
+  try {
+    process.chdir(dir);
+    assert.equal(await cycle('nextApp', async () => false), false);
+    assert.deepEqual(await readdir('state'), []);
+  } finally {
+    process.chdir(initial);
+    await rmdir(join(dir, 'state'));
+    await rmdir(dir);
+  }
 });

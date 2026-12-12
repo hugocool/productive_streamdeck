@@ -113,6 +113,14 @@ test('USB chords resolve modifiers before actions and stale app keys are inert',
     device.emit('up', 14);
     await Promise.resolve();
     assert.equal(deck.layers.layer, 'home');
+    await new Promise((resolve) => setImmediate(resolve));
+    device.emit('down', 10);
+    device.emit('down', 14);
+    await Promise.resolve();
+    assert.deepEqual(actions, ['tabs', 'find']);
+    device.emit('up', 10);
+    device.emit('up', 14);
+    await Promise.resolve();
   } finally {
     deck.close();
   }

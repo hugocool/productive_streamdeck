@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { unlink } from 'node:fs/promises';
+import { mkdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -93,11 +93,12 @@ export async function executeCycle(
 }
 
 /** Serialize with the scheduled-workspace checkout path. */
-export async function cycle(action: Direction): Promise<boolean> {
+export async function cycle(action: Direction, execute = executeCycle): Promise<boolean> {
   if (process.env.DRY_RUN === '1') throw Error('Dry run');
+  await mkdir('state', { recursive: true });
   await claimSwitch();
   try {
-    return await executeCycle(action);
+    return await execute(action);
   } finally {
     await unlink(switchLock);
   }

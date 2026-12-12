@@ -1,6 +1,6 @@
 /** A profile contains only actions the focused application understands. */
 export type AppCommand = { action: string; label: string; icon: string };
-type Profile = { name: string; row: AppCommand[]; extra?: AppCommand };
+type Profile = { name: string; row: AppCommand[]; home?: AppCommand[]; extra?: AppCommand };
 
 /** Keep visual vocabulary independent of the app's key equivalent. */
 function command(action: string, label: string, icon = 'find'): AppCommand {
@@ -12,12 +12,13 @@ const palette = command('cmdK', 'Commands', 'commands');
 const newTab = command('newTab', 'New tab', 'newTab');
 const tabs = [command('prevTab', 'Prev tab', 'prevTab'), command('nextTab', 'Next tab', 'nextTab')];
 const browser = [find, command('forward', 'Forward', 'forward'), ...tabs];
+const history = [command('back', 'Back', 'back'), ...browser.slice(1)];
 const editor = [find, command('palette', 'Commands', 'commands'), ...tabs];
 const files = command('files', 'Files', 'work');
 const apps = new Map<string, Profile>([
-  ['com.microsoft.edgemac', { name: 'Edge', row: browser, extra: newTab }],
-  ['com.google.Chrome', { name: 'Chrome', row: browser, extra: newTab }],
-  ['com.apple.Safari', { name: 'Safari', row: browser, extra: newTab }],
+  ['com.microsoft.edgemac', { name: 'Edge', row: browser, home: history, extra: newTab }],
+  ['com.google.Chrome', { name: 'Chrome', row: browser, home: history, extra: newTab }],
+  ['com.apple.Safari', { name: 'Safari', row: browser, home: history, extra: newTab }],
   ['com.microsoft.VSCode', { name: 'VS Code', row: editor, extra: files }],
   ['com.microsoft.VSCodeInsiders', { name: 'Insiders', row: editor, extra: files }],
   [

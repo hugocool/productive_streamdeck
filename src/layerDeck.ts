@@ -215,6 +215,7 @@ export class LayerDeck {
         'language',
         'prevTrack',
         'nextTrack',
+        'find',
         'nextApp',
         'nextWindow',
         'newTab'
