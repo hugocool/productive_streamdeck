@@ -21,11 +21,11 @@ The standalone process drives the USB device locally. It works independently of 
 
 | Row | Home | Rightmost key |
 | --- | --- | --- |
-| Universal | Talk, Spotlight search, play/pause | System shows volume, mute, EN/NL and previous/next track |
+| Universal | Talk, Spotlight search, play/pause | System shows volume, mute, EN/NL, transport, brightness and sleep |
 | Work | Up to four saved monitor views | Work shows save buttons beneath the corresponding slots |
 | App | Browser history and adjacent tabs, editor tabs, or meeting mic and camera | App adds Tabs in Edge and New tab or Find where supported |
 
-Tap a rightmost key to latch its layer. Tap again to return home. Hold for 360 ms or press another command while holding to borrow that layer. Release to return to the previous layer. A green key marks the active layer, tab or view. Unassigned and unsupported keys stay dark. Volume changes one step per press.
+Tap a rightmost key to latch its layer. Tap again to return home. Hold for 360 ms or press another command while holding to borrow that layer. Release to return to the previous layer. A green key marks the active layer, tab or view. Unassigned and unsupported keys stay dark. Search opens Spotlight directly. Volume changes by five points per press. On System, Dim and Bright adjust each supported display by one sixteenth of its range, clamped to hardware limits. These keys use the dynamically loaded macOS DisplayServices interface. The available controls depend on the display driver and macOS version. Hold Sleep 2s for two seconds to put the Mac to sleep. Releasing early or changing layers cancels the hold.
 
 **Work.** While AeroSpace is running, arrange existing workspaces on the monitors. Tap Work and a Save key. Confirm the label in the Mac dialog. Recalling a slot shows those workspaces and restores monitor focus. A slot stores references to live workspaces. Window contents and tiling follow those workspaces. A missing workspace or changed monitor assignment prevents recall. Offline retries the connection. State lives in `state/deck-views.json`. With `DRY_RUN=1 npm run deck`, recall writes the plan and skips changes. Other effects are disabled.
 

@@ -125,3 +125,37 @@ test('picker titles render into exactly one RGB key, including special character
     assert.equal(pixels.length, 72 * 72 * 3);
   }
 });
+
+test('System has separate brightness controls and Sleep requires a deliberate hold', async () => {
+  const { keyMap } = await import('../dist/keyMap.js');
+  const { LayerDeck } = await import('../dist/layerDeck.js');
+  const { EventEmitter } = await import('node:events');
+  const device = new EventEmitter();
+  const deck = new LayerDeck(device, () => assert.fail('Disconnect'));
+  const actions = [];
+  deck.press = async (key) => {
+    actions.push(key.action);
+  };
+  deck.layers.down(4, 0);
+  deck.layers.up(4, 100);
+  const keys = keyMap(deck);
+  assert.equal(keys[12]?.action, 'dim');
+  assert.equal(keys[13]?.action, 'bright');
+  assert.equal(keys[3]?.action, 'sleep');
+  deck.rendered = keys.map((key) => JSON.stringify(key));
+  deck.down(3);
+  deck.up(3);
+  assert.deepEqual(actions, []);
+  deck.down(3);
+  deck.down(4);
+  deck.up(4);
+  deck.up(3);
+  assert.deepEqual(actions, []);
+  deck.down(4);
+  deck.up(4);
+  deck.down(3);
+  await new Promise((resolve) => setTimeout(resolve, 2050));
+  deck.up(3);
+  assert.deepEqual(actions, ['sleep']);
+  deck.close();
+});

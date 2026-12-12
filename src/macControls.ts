@@ -9,7 +9,18 @@ export type TabList = { windowId: string; tabs: Tab[]; activeId: string };
 const execute = promisify(execFile);
 const helper = join(__dirname, 'deck-controls');
 const edgeScript = join(__dirname, '..', 'native', 'controls', 'edge.js');
-const systemActions = new Set(['search', 'play', 'volDown', 'volUp', 'mute', 'prevTrack', 'nextTrack']);
+const systemActions = new Set([
+  'search',
+  'dim',
+  'bright',
+  'sleep',
+  'play',
+  'volDown',
+  'volUp',
+  'mute',
+  'prevTrack',
+  'nextTrack'
+]);
 const browsers = new Set(['com.microsoft.edgemac', 'com.google.Chrome', 'com.apple.Safari']);
 const editors = new Set(['com.microsoft.VSCode', 'com.microsoft.VSCodeInsiders']);
 const meetings = new Set(['us.zoom.xos', 'com.microsoft.teams', 'com.microsoft.teams2']);
@@ -75,9 +86,27 @@ export function watchFrontApp(
 }
 
 /** The native helper verifies foreground ownership immediately before posting. */
-export async function runControl(action: string, expectedApp: string): Promise<void> {
+export async function runControl(action: string, expectedApp: string, send = invoke): Promise<void> {
   if (!supportsControl(action, expectedApp)) throw new Error('Unsupported app control');
-  await invoke(helper, [action, expectedApp]);
+  if (action === 'sleep') {
+    await send('/usr/bin/pmset', ['sleepnow']);
+    return;
+  }
+  if (action === 'search') {
+    await send('/usr/bin/open', ['-b', 'com.apple.Spotlight']);
+    return;
+  }
+  if (action === 'volDown' || action === 'volUp' || action === 'mute') {
+    const script =
+      action === 'mute'
+        ? 'set volume output muted (not (output muted of (get volume settings)))'
+        : 'set level to (output volume of (get volume settings)) ' +
+          (action === 'volDown' ? '- 5' : '+ 5') +
+          '\nif level < 0 then set level to 0\nif level > 100 then set level to 100\nset volume output volume level';
+    await send('/usr/bin/osascript', ['-e', script]);
+    return;
+  }
+  await send(helper, [action, expectedApp]);
 }
 
 /** Read one snapshot on explicit picker entry. Never request tab URLs. */

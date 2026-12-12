@@ -24,6 +24,7 @@ export class LayerDeck {
   private generation = 0;
   private announced = false;
   private speechDown?: number;
+  private sleepTimer?: NodeJS.Timeout;
   private working = false;
   private closed = false;
   private rendered: string[] = [];
@@ -114,6 +115,7 @@ export class LayerDeck {
 
   private down(index: number): void {
     const now = performance.now();
+    clearTimeout(this.sleepTimer);
     this.layers.down(index, now);
     if (modifiers[index]) {
       this.dismissPicker();
@@ -148,6 +150,17 @@ export class LayerDeck {
       return;
     }
     if (this.working) return;
+    if (key.action === 'sleep') {
+      this.sleepTimer = setTimeout(() => {
+        if (!this.closed && !this.working && keyMap(this)[index]?.action === 'sleep')
+          this.dispatch(key, index);
+      }, 2000);
+      return;
+    }
+    this.dispatch(key, index);
+  }
+
+  private dispatch(key: Key, index: number): void {
     this.working = true;
     void this.press(key)
       .catch(() => {
@@ -167,6 +180,7 @@ export class LayerDeck {
 
   private up(index: number): void {
     const now = performance.now();
+    if (index === 3 || modifiers[index]) clearTimeout(this.sleepTimer);
     this.layers.up(index, now);
     if (index === 0 && this.speechDown !== undefined) {
       if (speechGesture(this.voice.state, 'up', now - this.speechDown) === 'stop') this.voice.stop();
@@ -227,6 +241,7 @@ export class LayerDeck {
 
   close(): void {
     this.closed = true;
+    clearTimeout(this.sleepTimer);
     this.stopWatching?.();
     clearInterval(this.checkViews);
     clearTimeout(this.clearError);

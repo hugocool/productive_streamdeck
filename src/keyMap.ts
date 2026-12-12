@@ -21,6 +21,9 @@ export type Board = {
   page: number;
 };
 const labels: Record<string, string> = {
+  dim: 'Dim',
+  bright: 'Bright',
+  sleep: 'Sleep 2s',
   system: 'System',
   work: 'Work',
   app: 'App',
@@ -93,7 +96,8 @@ export function keyMap(board: Board): Array<Key | null> {
   if (layers.layer === 'system') {
     controls(5, ['volDown', 'volUp', 'mute']);
     set(8, 'language', voice.language);
-    controls(10, ['prevTrack', 'nextTrack']);
+    if (!busy) set(3, 'sleep');
+    controls(10, ['prevTrack', 'nextTrack', 'dim', 'bright']);
     return keys;
   }
   if (layers.layer === 'app') {

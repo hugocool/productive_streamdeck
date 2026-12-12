@@ -88,3 +88,17 @@ test('watcher delivers whole foreground identities and stops on cleanup', () => 
   child.stdout.write('com.apple.Safari\n');
   assert.deepEqual(events, ['com.microsoft.edgemac', 'us.zoom.xos']);
 });
+
+test('Spotlight and system volume use direct controls without keyboard shortcuts', async () => {
+  const calls = [];
+  const invoke = async (file, args) => {
+    calls.push([file, ...args]);
+    return '';
+  };
+  await runControl('search', 'com.microsoft.VSCode', invoke);
+  assert.deepEqual(calls.shift(), ['/usr/bin/open', '-b', 'com.apple.Spotlight']);
+  for (const action of ['volDown', 'volUp', 'mute']) {
+    await runControl(action, '', invoke);
+    assert.equal(calls.shift()[0], '/usr/bin/osascript');
+  }
+});

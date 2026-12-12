@@ -27,9 +27,39 @@ if args.count == 2, args[1] == "front" {
     exit(0)
 }
 
-guard args.count == 3, CGPreflightPostEventAccess() else { exit(1) }
+guard args.count == 3 else { exit(1) }
 let action = args[1]
 let expected = args[2]
+
+/// Use the display driver for hardware brightness. Each connected display
+/// keeps its own relative level. Resolve these private symbols at runtime.
+func changeBrightness(by delta: Float) -> Bool {
+    typealias Read = @convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32
+    typealias Write = @convention(c) (UInt32, Float) -> Int32
+    guard let library = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY)
+    else { return false }
+    defer { dlclose(library) }
+    guard let getter = dlsym(library, "DisplayServicesGetBrightness"),
+          let setter = dlsym(library, "DisplayServicesSetBrightness") else { return false }
+    let read = unsafeBitCast(getter, to: Read.self)
+    let write = unsafeBitCast(setter, to: Write.self)
+    var displays = [CGDirectDisplayID](repeating: 0, count: 32)
+    var count: UInt32 = 0
+    guard CGGetOnlineDisplayList(32, &displays, &count) == .success else { return false }
+    var changed = false
+    for display in displays.prefix(Int(count)) {
+        var current: Float = 0
+        guard read(display, &current) == 0, current.isFinite else { continue }
+        let next = min(1, max(0, current + delta))
+        if write(display, next) == 0 { changed = true }
+    }
+    return changed
+}
+
+if action == "bright" || action == "dim" {
+    exit(changeBrightness(by: action == "bright" ? 0.0625 : -0.0625) ? 0 : 5)
+}
+guard CGPreflightPostEventAccess() else { exit(1) }
 
 /// macOS consumer keys (ev_keymap.h) are global, including on external audio outputs.
 func postMedia(_ key: Int) {
@@ -45,22 +75,17 @@ func postMedia(_ key: Int) {
 }
 
 /// Post directly to the captured PID. A background app never gets activated.
-func postKey(_ code: Int, _ flags: CGEventFlags, global: Bool = false) {
+func postKey(_ code: Int, _ flags: CGEventFlags) {
     guard let down = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: true),
           let up = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: false)
     else { exit(2) }
     down.flags = flags
     up.flags = flags
-    if global {
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
-    } else {
-        guard let target = front, target.bundleIdentifier == expected,
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
-        else { exit(3) }
-        down.postToPid(target.processIdentifier)
-        up.postToPid(target.processIdentifier)
-    }
+    guard let target = front, target.bundleIdentifier == expected,
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
+    else { exit(3) }
+    down.postToPid(target.processIdentifier)
+    up.postToPid(target.processIdentifier)
 }
 
 let editor = expected == "com.microsoft.VSCode" || expected == "com.microsoft.VSCodeInsiders"
@@ -68,10 +93,6 @@ switch action {
 case "play": postMedia(16)
 case "nextTrack": postMedia(17)
 case "prevTrack": postMedia(18)
-case "volUp": postMedia(0)
-case "volDown": postMedia(1)
-case "mute": postMedia(7)
-case "search": postKey(kVK_Space, .maskCommand, global: true)
 case "back": postKey(kVK_ANSI_LeftBracket, .maskCommand)
 case "forward": postKey(kVK_ANSI_RightBracket, .maskCommand)
 case "newTab": postKey(kVK_ANSI_T, .maskCommand)
