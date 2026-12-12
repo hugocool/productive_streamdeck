@@ -74,3 +74,9 @@ The default bottom row follows focus, keeping history and tab controls for brows
 2. With two apps visible, press Next app. Check the lit profile name before testing the local search. Check that Spotlight stays global.
 3. Park a different workspace. Check the active workspaces before and after cycling. Only windows on visible AeroSpace workspaces that macOS reports onscreen with at least 64 by 48 points of overlap qualify. Minimized windows and parked edge slivers stay out. Covered windows can qualify.
 4. Cycle during a layout transition. If the source or target changes between snapshots the key reports Failed. Confirm no task launched and no window was relocated or closed.
+
+## Local Talk on the standalone controller
+
+Place the caret in an editable field. Tap Talk, wait for Stop, speak, then tap Stop. Holding Talk until the end of speech also works. Cancel discards the session. System changes the local EN/NL model. The helper uses the original foreground process and accessibility element, including on native fullscreen Electron windows. It checks both again before insertion. It never uses the clipboard.
+
+Run `build/dictation --check-target` to validate the focused control without recording, reading text or inserting it. **No field** means the app exposes no writable selection. **Protected** blocks secure input. **Moved** means the original target could no longer be verified. **No speech** means the decoder found no words. **Mic error** means the audio path failed. Tap Talk again after addressing the cause.

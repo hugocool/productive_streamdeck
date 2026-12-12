@@ -52,3 +52,33 @@ test "$action" = stop
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+test('Talk explains failures without exposing a transcript and clears the reason on retry', async () => {
+  const { keyMap } = await import('../dist/keyMap.js');
+  const folder = await mkdtemp(join(tmpdir(), 'deck-voice-reasons-'));
+  const helper = join(folder, 'fake');
+  const voice = new Dictation(() => {}, helper);
+  const label = () => keyMap({ voice, layers: { layer: 'home' }, views: { slots: [] }, app: '' })[0].label;
+  try {
+    for (const [code, reason] of [
+      [10, 'No field'],
+      [11, 'Protected'],
+      [12, 'Moved'],
+      [13, 'No speech'],
+      [14, 'Mic error']
+    ]) {
+      await writeFile(helper, '#!/bin/sh\nif [ "$1" = "--probe" ]; then exit 0; fi\nexit ' + code + '\n', {
+        mode: 0o700
+      });
+      await voice.init();
+      voice.start();
+      assert.equal(label(), 'Starting');
+      for (let i = 0; i < 100 && voice.state === 'recording'; i++) await wait(10);
+      assert.equal(voice.state, 'error');
+      assert.equal(label(), reason);
+    }
+  } finally {
+    voice.cancel();
+    await rm(folder, { recursive: true, force: true });
+  }
+});

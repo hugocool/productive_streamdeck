@@ -1,35 +1,78 @@
 import AppKit
 import AVFoundation
 import Speech
+import Carbon.HIToolbox
 
 enum SpeechFailure: Error {
-    case unavailable, noTarget, cancelled, audio, empty
+    case unavailable, noTarget, cancelled, audio, empty, protected, moved
 }
 
 private let locales = ["EN": Locale(identifier: "en_US"), "NL": Locale(identifier: "nl_NL")]
 
-/// Keep an AX reference to the original field. Never paste through the global clipboard.
+/// Pin the original control without reading its contents or using the clipboard.
 struct TextTarget {
     let element: AXUIElement
+    let pid: pid_t
 
-    static func focused() throws -> TextTarget {
+    /// A native full-screen Electron window may expose focus only through its process.
+    static func focused(prepare: Bool = false) throws -> TextTarget {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              let bundle = app.bundleIdentifier else { throw SpeechFailure.noTarget }
+        guard bundle != "com.bitwarden.desktop", bundle != "com.apple.loginwindow",
+              !IsSecureEventInputEnabled() else { throw SpeechFailure.protected }
+        let pid = app.processIdentifier
+        let process = AXUIElementCreateApplication(pid)
         let desktop = AXUIElementCreateSystemWide()
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(desktop, kAXFocusedUIElementAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { throw SpeechFailure.noTarget }
-        let element = value as! AXUIElement
-        var subrole: CFTypeRef?
-        AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole)
-        var editable = DarwinBoolean(false)
-        guard subrole as? String != (kAXSecureTextFieldSubrole as String),
-              AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &editable) == .success,
-              editable.boolValue else { throw SpeechFailure.noTarget }
-        return TextTarget(element: element)
+        AXUIElementSetMessagingTimeout(desktop, 0.15)
+        AXUIElementSetMessagingTimeout(process, 0.25)
+        for attempt in 0..<(prepare ? 10 : 1) {
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+                throw SpeechFailure.moved
+            }
+            for source in [desktop, process] {
+                var value: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(source, kAXFocusedUIElementAttribute as CFString, &value) == .success,
+                      let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { continue }
+                let element = value as! AXUIElement
+                var owner: pid_t = 0
+                guard AXUIElementGetPid(element, &owner) == .success, owner == pid else {
+                    throw SpeechFailure.moved
+                }
+                var subrole: CFTypeRef?
+                let status = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole)
+                guard status == .success || status == .attributeUnsupported || status == .noValue,
+                      subrole as? String != (kAXSecureTextFieldSubrole as String),
+                      !IsSecureEventInputEnabled() else { throw SpeechFailure.protected }
+                var editable = DarwinBoolean(false)
+                if AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &editable) == .success,
+                   editable.boolValue {
+                    return TextTarget(element: element, pid: pid)
+                }
+                break
+            }
+            if !prepare { break }
+            if attempt == 0 {
+                var supported = DarwinBoolean(false)
+                let key = "AXManualAccessibility" as CFString
+                if AXUIElementIsAttributeSettable(process, key, &supported) == .success && supported.boolValue {
+                    AXUIElementSetAttributeValue(process, key, kCFBooleanTrue)
+                }
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        throw SpeechFailure.noTarget
+    }
+
+    /// Reject changes of application, field or secure-input state before insertion.
+    func check() throws {
+        guard let current = try? Self.focused(), current.pid == pid, CFEqual(element, current.element),
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              !IsSecureEventInputEnabled() else { throw SpeechFailure.moved }
     }
 
     func insert(_ text: String) throws {
-        guard CFEqual(element, try Self.focused().element),
-              AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString) == .success
+        try check()
+        guard AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString) == .success
         else { throw SpeechFailure.noTarget }
     }
 }
@@ -112,7 +155,8 @@ struct Dictation {
     static func main() async {
         let args = Array(CommandLine.arguments.dropFirst())
         // Pin the destination before starting any asynchronous model queries.
-        let target = args.count == 1 && locales[args[0]] != nil ? try? TextTarget.focused() : nil
+        let live = args.count == 1 && (locales[args[0]] != nil || args == ["--check-target"])
+        let target = live ? Result { try TextTarget.focused(prepare: true) } : nil
         let installed = await DictationTranscriber.installedLocales
         let available = locales.values.allSatisfy { locale in
             installed.contains { $0.identifier == locale.identifier }
@@ -128,6 +172,12 @@ struct Dictation {
             exit(allowed ? 0 : 1)
         }
         do {
+            if args == ["--check-target"] {
+                guard let target else { throw SpeechFailure.noTarget }
+                try target.get().check()
+                print("Editable field verified")
+                return
+            }
             guard available, let key = args.first, let locale = locales[key] else { throw SpeechFailure.unavailable }
             if args.count == 3 && args[1] == "--file" {
                 let file = try AVAudioFile(forReading: URL(fileURLWithPath: args[2]))
@@ -135,8 +185,20 @@ struct Dictation {
                 return
             }
             guard let target, trusted, microphone else { throw SpeechFailure.unavailable }
+            let field = try target.get()
+            try field.check()
             let text = try await transcribe(locale, file: nil)
-            try target.insert(text)
+            try field.insert(text)
+        } catch SpeechFailure.noTarget {
+            exit(10)
+        } catch SpeechFailure.protected {
+            exit(11)
+        } catch SpeechFailure.moved {
+            exit(12)
+        } catch SpeechFailure.empty {
+            exit(13)
+        } catch SpeechFailure.audio {
+            exit(14)
         } catch {
             exit(1)
         }

@@ -25,7 +25,7 @@ export type Board = {
   book?: Arrangements;
   app: string;
   views: Pick<SavedViews, 'slots' | 'current' | 'online'>;
-  voice: Pick<Dictation, 'state' | 'language'> & { ready?: boolean };
+  voice: Pick<Dictation, 'state' | 'language'> & { ready?: boolean; failure?: string };
   picker?: Picker;
   page: number;
   trial?: unknown;
@@ -186,7 +186,7 @@ export function keyMap(board: Board): Array<Key | null> {
     idle: 'Talk ' + voice.language,
     recording: voice.ready === false ? 'Starting' : 'Stop',
     processing: 'Working',
-    error: 'Retry',
+    error: voice.failure ?? 'Retry',
     unavailable: 'Setup'
   }[voice.state];
   keys[0] = {

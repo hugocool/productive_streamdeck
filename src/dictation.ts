@@ -7,6 +7,7 @@ export type DictationState = 'unavailable' | 'idle' | 'recording' | 'processing'
 /** One microphone session at a time. Audio and transcripts stay inside the helper. */
 export class Dictation {
   private listening = false;
+  failure?: string;
   private phase: DictationState = 'unavailable';
   private locale: 'EN' | 'NL' = 'EN';
   private session?: ChildProcess;
@@ -52,6 +53,7 @@ export class Dictation {
 
   start(): void {
     if (this.session || this.phase === 'unavailable') return;
+    this.failure = undefined;
     const child = spawn(this.helper, [this.locale], { stdio: ['pipe', 'pipe', 'ignore'] });
     this.session = child;
     const finish = (state: DictationState) => {
@@ -71,7 +73,18 @@ export class Dictation {
       child.kill();
       finish('error');
     });
-    child.once('close', (code) => finish(code === 0 ? 'idle' : 'error'));
+    child.once('close', (code) => {
+      if (this.session !== child) return;
+      const reasons: Record<number, string> = {
+        10: 'No field',
+        11: 'Protected',
+        12: 'Moved',
+        13: 'No speech',
+        14: 'Mic error'
+      };
+      this.failure = reasons[code ?? -1];
+      finish(code === 0 ? 'idle' : 'error');
+    });
     this.deadline = setTimeout(() => this.stop(), 120_000);
     this.setState('recording');
   }
