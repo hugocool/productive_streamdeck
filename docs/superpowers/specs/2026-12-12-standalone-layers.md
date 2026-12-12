@@ -15,3 +15,7 @@ The App key opens a profile for the foreground application. Its lit label names 
 A single player selection owns play/pause, transport and volume. Among playing apps the focused player wins, then the last player controlled, then the current system media session. A deliberate pause keeps a resumable target while the user stays in that player. An open idle Spotify window must not claim browser controls. Use the running player's own volume when supported and make Mac output fallback visible. A failed direct action must not trigger a second command in another app. Mute is explicitly the Mac output control. Keep the current arrangement unchanged.
 
 A temporary media arrangement remains a design question. Holding Play could isolate the media window and return to the exact previous focus, without toggling playback. Native full-screen Spaces require special handling.
+
+## Constrained window management
+
+This supersedes the requirement for AeroSpace workspace membership during ordinary app cycling. The Mac owns visible window navigation. The controller checks the source and destination against on-screen geometry, process and window identity, raises a single eligible window, and checks the result. AeroSpace handles only explicit workspace operations and a startup status check. Calendar reads do not call the window manager. Never reassert a saved focus when Home is already visible. Never direct AeroSpace to focus a macOS native fullscreen window.

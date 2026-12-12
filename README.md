@@ -39,7 +39,7 @@ Spotlight remains global. App → Find targets the focused app. Set `DECK_DIAGNO
 
 ### Optional AeroSpace trial
 
-Home shows workspaces 1, 2 and 3 and focuses the enrolled VS Code window. Shop shows the three dedicated FF-Shop workspaces, then focuses the first test window. Previous alternates between the last two arrangements, including unpinned ones. The green key follows AeroSpace visibility. When a BlockAgent offer is pending the Work key reads Next up. Tap it for Stay, Remind and Stash. Stash accepts the offered switch and keeps the previous windows open. There is no archive or auto-close. The panel and Deck share a single expiring local response token.
+Home shows workspaces 1, 2 and 3. Recalling an already visible Home does nothing. Native fullscreen windows are excluded from explicit AeroSpace focus restoration. Shop shows the three dedicated FF-Shop workspaces, then focuses the first test window. Previous alternates between the last two arrangements, including unpinned ones. The green key refreshes at startup, on entering Work and on Deck recalls. Calendar updates read local files independently. Next app and Next win use macOS visible window identities and Accessibility, without calling AeroSpace. When a BlockAgent offer is pending the Work key reads Next up. Tap it for Stay, Remind and Stash. Stash accepts the offered switch and keeps the previous windows open. There is no archive or auto-close. The panel and Deck share a single expiring local response token.
 
 #### Work on the whole Deck
 

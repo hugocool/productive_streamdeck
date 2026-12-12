@@ -112,6 +112,7 @@ export function plannedView(view: View, monitors: string[], all: Screen[], live:
     (w) =>
       w['window-id'] === view.focus?.id &&
       w['app-pid'] === view.focus.pid &&
+      w['window-layout'] !== 'macos_native_fullscreen' &&
       view.spaces.includes(w.workspace)
   );
   const order = view.spaces.filter((s) => s !== target?.workspace);
@@ -237,11 +238,13 @@ export class Arrangements {
     this.data = next;
     this.unlisted = false;
   }
-  async refresh(): Promise<void> {
+  async refreshSchedule(): Promise<void> {
     const feed = await readFile(resolve(homedir(), '.block-agent/handoff/upcoming.json'), 'utf8')
       .then((s) => upcoming(JSON.parse(s), Date.now()))
       .catch(() => []);
     this.schedule = feed;
+  }
+  async refresh(): Promise<void> {
     try {
       const all = await screens();
       const selected = visible(all);
@@ -346,7 +349,7 @@ export class Arrangements {
   }
   private async restore(snapshot: View): Promise<void> {
     for (const s of snapshot.spaces) await run('workspace', s).catch(() => {});
-    if (snapshot.focus) await run('focus', '--window-id', String(snapshot.focus.id)).catch(() => {});
+    // Do not steal focus during recovery. The user may already be typing.
   }
   private async show(view: View, original: View): Promise<void> {
     const [all, live] = await Promise.all([screens(), windows('--all')]);

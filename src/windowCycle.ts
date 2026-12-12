@@ -3,7 +3,7 @@ import { mkdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { setTimeout as wait } from 'node:timers/promises';
-import { claimSwitch, run, screens, switchLock, windows, Screen, WindowInfo } from './edgeTrial';
+import { claimSwitch, switchLock } from './edgeTrial';
 
 type WindowRef = { id: number; pid: number };
 type Visible = WindowRef & { app: string; x: number; y: number };
@@ -13,16 +13,6 @@ type Direction = 'nextApp' | 'nextWindow';
 /** A recycled ID in another process is a different window. */
 function same(a: WindowRef, b: WindowRef): boolean {
   return a.id === b.id && a.pid === b.pid;
-}
-
-/** Intersect the actual screen with visible managed workspaces. */
-export function visibleWindows(rows: Visible[], managed: WindowInfo[], spaces: Screen[]): Visible[] {
-  const active = new Set(spaces.filter((s) => s['workspace-is-visible']).map((s) => s.workspace));
-  return rows.filter(
-    (w) =>
-      w.app !== 'com.bitwarden.desktop' &&
-      managed.some((m) => m['window-id'] === w.id && m['app-pid'] === w.pid && active.has(m.workspace))
-  );
 }
 
 /** Spatial order is stable when a raise changes z-order. For app cycling
@@ -52,22 +42,21 @@ async function focused(): Promise<WindowRef> {
 }
 
 /** Observe identities only, never titles or tab contents. */
-export async function windowSnapshot(): Promise<Snapshot> {
-  const [live, managed, spaces, focus] = await Promise.all([
-    native('visible'),
-    windows('--all'),
-    screens(),
-    focused()
-  ]);
-  return { rows: visibleWindows(JSON.parse(live), managed, spaces), focus };
+export async function windowSnapshot(read = native, focusReader = focused): Promise<Snapshot> {
+  const [live, focus] = await Promise.all([read('visible'), focusReader()]);
+  return { rows: JSON.parse(live), focus };
 }
 
 /** Reject races rather than following focus into a different arrangement. */
 export async function executeCycle(
   action: Direction,
   snapshot = windowSnapshot,
-  raise = async (id: number) => {
-    await run('focus', '--window-id', String(id));
+  raise = async (id: number, pid: number, source: WindowRef) => {
+    await promisify(execFile)(
+      join(__dirname, 'deck-controls'),
+      ['raise', String(source.id), String(source.pid), String(id), String(pid)],
+      { timeout: 1500 }
+    );
   },
   read = focused
 ): Promise<boolean> {
@@ -83,7 +72,7 @@ export async function executeCycle(
     target.app !== confirmed.app
   )
     throw Error('Arrangement changed');
-  await raise(target.id);
+  await raise(target.id, target.pid, now.focus);
   for (let i = 0; i < 6; i++) {
     await wait(55);
     const actual = await read().catch(() => undefined);

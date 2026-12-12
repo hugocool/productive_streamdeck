@@ -36,7 +36,7 @@ struct VisibleWindow: Encodable {
     let x, y: CGFloat
 }
 
-if args.count == 2, args[1] == "visible" {
+func visibleWindows() -> [VisibleWindow] {
     var ids = [CGDirectDisplayID](repeating: 0, count: 32)
     var count: UInt32 = 0
     guard CGGetActiveDisplayList(32, &ids, &count) == .success,
@@ -59,7 +59,43 @@ if args.count == 2, args[1] == "visible" {
               }) else { return nil }
         return VisibleWindow(id: id, pid: pid, app: bundle, x: box.minX, y: box.minY)
     }
-    FileHandle.standardOutput.write(try JSONEncoder().encode(result))
+    return result
+}
+
+if args.count == 2, args[1] == "visible" {
+    FileHandle.standardOutput.write(try JSONEncoder().encode(visibleWindows()))
+    exit(0)
+}
+
+/// Raise only a currently visible, authenticated window. Never activate an
+/// app by name, unminimize a window, or ask a workspace manager to switch.
+if args.count == 6, args[1] == "raise" {
+    typealias WindowNumber = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+    guard let source = CGWindowID(args[2]), let sourcePID = pid_t(args[3]),
+          let target = CGWindowID(args[4]), let pid = pid_t(args[5]),
+          source != target, front?.processIdentifier == sourcePID,
+          let symbol = dlsym(dlopen(nil, RTLD_NOW), "_AXUIElementGetWindow") else { exit(1) }
+    let getID = unsafeBitCast(symbol, to: WindowNumber.self)
+    func matches(_ item: AXUIElement, _ id: CGWindowID) -> Bool {
+        var current: CGWindowID = 0
+        return getID(item, &current) == .success && id == current
+    }
+    let owner = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(owner, 0.3)
+    var list: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(owner, kAXWindowsAttribute as CFString, &list) == .success,
+          let windows = list as? [AXUIElement], let item = windows.first(where: { matches($0, target) })
+    else { exit(1) }
+    let visible = visibleWindows()
+    let origin = AXUIElementCreateApplication(sourcePID)
+    AXUIElementSetMessagingTimeout(origin, 0.25)
+    var focus: CFTypeRef?
+    guard visible.contains(where: { $0.id == source && $0.pid == sourcePID }),
+          visible.contains(where: { $0.id == target && $0.pid == pid }),
+          AXUIElementCopyAttributeValue(origin, kAXFocusedWindowAttribute as CFString, &focus) == .success,
+          let focus, matches(focus as! AXUIElement, source),
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == sourcePID,
+          AXUIElementPerformAction(item, kAXRaiseAction as CFString) == .success else { exit(1) }
     exit(0)
 }
 

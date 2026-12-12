@@ -96,18 +96,40 @@ struct TextTarget {
         return range
     }
 
-    /// Electron can accept an AX write without changing its text model. Use
-    /// Unicode events addressed only to the pinned process. No Return key.
-    func typeText(_ text: String) throws {
-        guard CGPreflightPostEventAccess(), let start = selection() else { throw SpeechFailure.noInsert }
+    /// VS Code may claim a successful AX write while ignoring it in its web view.
+    var needsKeyboard: Bool {
+        let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+        return ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"].contains(bundle)
+    }
+
+    /// Reject an unavailable input route before starting audio capture.
+    func prepareInsertion() throws {
+        try check()
+        guard selection() != nil, !needsKeyboard || CGPreflightPostEventAccess()
+        else { throw SpeechFailure.noInsert }
+    }
+
+    /// Recheck the process's actual control before each event, including while
+    /// switching between two editor windows in the same process.
+    func checkEditor() throws {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.15)
+        var current: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &current) == .success,
+              let current, CFEqual(current, element),
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              !IsSecureEventInputEnabled() else { throw SpeechFailure.moved }
+    }
+
+    /// Unicode events are addressed only to the pinned process. No Return key.
+    func typeText(_ text: String, start: CFRange) throws {
+        guard CGPreflightPostEventAccess() else { throw SpeechFailure.noInsert }
         let source = CGEventSource(stateID: .privateState)
-        var count = 0
-        for char in text {
-            if count % 12 == 0 { try check() }
-            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-                  !IsSecureEventInputEnabled() else { throw SpeechFailure.moved }
-            let units = Array((char.isNewline ? " " : String(char)).utf16)
-            guard units.count <= 20 else { throw SpeechFailure.noInsert }
+        let input = text.map { Array(($0.isNewline ? " " : String($0)).utf16) }
+        guard input.allSatisfy({ $0.count <= 20 }) else { throw SpeechFailure.noInsert }
+        var expected = start.location
+        for units in input {
+            try checkEditor()
             for down in [true, false] {
                 guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
                 else { throw SpeechFailure.noInsert }
@@ -115,32 +137,31 @@ struct TextTarget {
                 event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
                 event.postToPid(pid)
             }
-            count += 1
+            expected += units.count
         }
-        try confirmChange(from: start)
+        try confirmChange(expected: expected)
     }
 
-    /// Do not replay an uncertain write. A second attempt can duplicate a delayed edit.
-    func confirmChange(from start: CFRange) throws {
+    /// Confirm the full UTF-16 advance. Never replay a partial or delayed edit.
+    func confirmChange(expected: Int) throws {
         for _ in 0..<12 {
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
             try check()
-            if let end = selection(), end.location != start.location || end.length != start.length { return }
+            if let end = selection(), end.location == expected && end.length == 0 { return }
         }
         throw SpeechFailure.noInsert
     }
 
     func insert(_ text: String) throws {
         try check()
-        let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
-        if ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"].contains(bundle) {
-            try typeText(text)
+        guard let start = selection() else { throw SpeechFailure.noInsert }
+        if needsKeyboard {
+            try typeText(text, start: start)
             return
         }
-        let before = selection()
         guard AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString) == .success
         else { throw SpeechFailure.noTarget }
-        if let before { try confirmChange(from: before) }
+        try confirmChange(expected: start.location + text.utf16.count)
     }
 
 }
@@ -242,7 +263,7 @@ struct Dictation {
         do {
             if args == ["--check-target"] {
                 guard let target else { throw SpeechFailure.noTarget }
-                try target.get().check()
+                try target.get().prepareInsertion()
                 print("Editable field verified")
                 return
             }
@@ -254,7 +275,7 @@ struct Dictation {
             }
             guard let target, trusted, microphone else { throw SpeechFailure.unavailable }
             let field = try target.get()
-            try field.check()
+            try field.prepareInsertion()
             let text = try await transcribe(locale, file: nil)
             try field.insert(text)
         } catch SpeechFailure.noTarget {

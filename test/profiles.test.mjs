@@ -76,20 +76,32 @@ test('stable order traverses individual windows or distinct apps and wraps', asy
   assert.equal(cyclePlan(rows.slice(0, 2), rows[0], 'nextApp'), undefined);
   assert.throws(() => cyclePlan(rows, { ...rows[0], pid: 1 }, 'nextWindow'));
 });
-test('hidden workspace, stale PID and offscreen windows cannot enter a focus plan', async () => {
-  const { visibleWindows } = await import('../dist/windowCycle.js');
-  const spaces = [
-    { workspace: 'a', 'workspace-is-visible': true },
-    { workspace: 'b', 'workspace-is-visible': false }
-  ];
-  const managed = rows.map(({ id, pid }) => ({
-    'window-id': id,
-    'app-pid': id === 3 ? 4 : pid,
-    workspace: id === 2 ? 'b' : 'a'
-  }));
-  assert.deepEqual(
-    visibleWindows(rows.slice(0, 4), managed, spaces).map((w) => w.id),
-    [9, 4]
+test('native window cycling needs only on-screen identities, no workspace manager', async () => {
+  const { windowSnapshot, executeCycle } = await import('../dist/windowCycle.js');
+  const read = async () =>
+    windowSnapshot(
+      async (mode) => {
+        assert.equal(mode, 'visible');
+        return JSON.stringify(rows);
+      },
+      async () => rows[1]
+    );
+  const calls = [];
+  await executeCycle(
+    'nextWindow',
+    read,
+    async (...args) => calls.push(args),
+    async () => rows[0]
+  );
+  assert.deepEqual(calls, [[9, 99, rows[1]]]);
+  const changed = rows.map((w) => (w.id === 9 ? { ...w, pid: 89 } : w));
+  const samples = [await read(), { rows: changed, focus: rows[1] }];
+  await assert.rejects(
+    executeCycle(
+      'nextWindow',
+      async () => samples.shift(),
+      async () => assert.fail('stale PID')
+    )
   );
 });
 test('a changing foreground or a newly hidden target cancels the switch before focus', async () => {

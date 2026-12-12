@@ -86,7 +86,7 @@ export class LayerDeck {
       const refresh = async (): Promise<void> => {
         if (this.working || this.refreshing || this.closed) return;
         this.refreshing = true;
-        const [, pending] = await Promise.all([this.book!.refresh(), pendingHandoff()]);
+        const [, pending] = await Promise.all([this.book!.refreshSchedule(), pendingHandoff()]);
         this.refreshing = false;
         if (!this.working) {
           this.pending = pending?.token;
@@ -99,14 +99,7 @@ export class LayerDeck {
         if (this.closed) return;
         this.checkViews = setInterval(refresh, 2000);
       }
-    } else if (!this.trial)
-      this.checkViews = setInterval(async () => {
-        if (this.working || this.refreshing) return;
-        this.refreshing = true;
-        await this.views.refresh();
-        this.refreshing = false;
-        this.repaint();
-      }, 5000);
+    }
     this.device.on('down', (key) => this.input(key, true));
     this.device.on('up', (key) => this.input(key, false));
     this.repaint();
@@ -197,6 +190,10 @@ export class LayerDeck {
       if (this.held) {
         clearTimeout(this.held.timer);
         this.held = undefined;
+      }
+      if (index === 9 && !this.working) {
+        const refresh = this.book ? this.book.refresh() : this.views.refresh();
+        void refresh.then(() => this.repaint()).catch(() => this.failed(index));
       }
       if (index === 9 && this.book) {
         this.book.library = false;

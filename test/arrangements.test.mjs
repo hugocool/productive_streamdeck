@@ -119,6 +119,7 @@ test('Work captures corner keys, a hold edits without recall, and Return restore
   const { EventEmitter } = await import('node:events');
   const deck = new LayerDeck(new EventEmitter(), () => assert.fail());
   deck.book = board().book;
+  deck.book.refresh = async () => {};
   const events = [];
   deck.press = async (key) => events.push(key.action);
   const tap = async (i) => {
@@ -168,4 +169,42 @@ test('a pending handoff identifies its scheduled key, including past the first p
     keyMap(b).some((k) => k?.action === 'accept'),
     false
   );
+});
+
+test('Home already visible never forces focus back to the original editor', async () => {
+  const { workspacePlan } = await import('../dist/edgeTrial.js');
+  const layout = { homeId: 101, homePid: 11, shopIds: [201, 202, 203], shopPid: 22, monitors: monitorNames };
+  const live = [
+    { 'window-id': 101, 'app-pid': 11, workspace: '1', 'window-layout': 'macos_native_fullscreen' }
+  ];
+  const other = screens.map((s) => ({
+    ...s,
+    workspace: 'FF-Shop-' + s.workspace,
+    'workspace-is-visible': false
+  }));
+  assert.deepEqual(workspacePlan(layout, [...screens, ...other], live, 'home').steps, []);
+  const switched = [...screens, ...other].map((s) => ({
+    ...s,
+    'workspace-is-visible': !s['workspace-is-visible']
+  }));
+  const back = workspacePlan(layout, switched, live, 'home');
+  assert.equal(
+    back.steps.some((step) => step[0] === 'focus'),
+    false
+  );
+  assert.equal(back.focus, undefined);
+  assert.ok(
+    plannedView({ ...view, focus: { id: 101, pid: 11 } }, monitorNames, switched, live).every(
+      (step) => step[0] !== 'focus'
+    )
+  );
+});
+
+test('calendar refresh is independent of the window manager', async () => {
+  const book = new Arrangements({
+    layout: { homeId: 101, homePid: 11, shopIds: [201, 202, 203], shopPid: 22, monitors: monitorNames }
+  });
+  book.refresh = () => assert.fail('workspace refresh');
+  await book.refreshSchedule();
+  assert.equal(book.online, false);
 });

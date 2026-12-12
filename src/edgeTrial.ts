@@ -21,7 +21,12 @@ export type Screen = {
   'workspace-is-visible': boolean;
   workspace: string;
 };
-export type WindowInfo = { 'window-id': number; 'app-pid': number; workspace: string };
+export type WindowInfo = {
+  'window-layout'?: string;
+  'window-id': number;
+  'app-pid': number;
+  workspace: string;
+};
 export type Trial = {
   layout: Layout;
   eventId?: string;
@@ -180,12 +185,18 @@ export function workspacePlan(layout: Layout, screens: Screen[], windows: Window
         throw Error('Shop membership changed');
     }
   }
-  const focus = shop ? layout.shopIds[0] : layout.homeId;
-  return {
-    shop,
-    focus,
-    steps: [...order.map((i) => ['workspace', name(i, shop)]), ['focus', '--window-id', String(focus)]]
-  };
+  const id = shop ? layout.shopIds[0] : layout.homeId;
+  const changes = order.filter(
+    (i) => !visible.some((s) => s['monitor-id'] === i && s.workspace === name(i, shop))
+  );
+  const steps = changes.map((i) => ['workspace', name(i, shop)]);
+  const focus =
+    changes.length &&
+    windows.some((w) => w['window-id'] === id && w['window-layout'] !== 'macos_native_fullscreen')
+      ? id
+      : undefined;
+  if (focus) steps.push(['focus', '--window-id', String(focus)]);
+  return { shop, focus, steps };
 }
 const runner = new RealRunner(2500);
 export const run = (...args: string[]) => runner.run(args);
@@ -202,7 +213,13 @@ export async function screens(): Promise<Screen[]> {
 }
 export async function windows(scope: string): Promise<WindowInfo[]> {
   return JSON.parse(
-    await run('list-windows', scope, '--format', '%{window-id} %{app-pid} %{workspace}', '--json')
+    await run(
+      'list-windows',
+      scope,
+      '--format',
+      '%{window-id} %{app-pid} %{workspace} %{window-layout}',
+      '--json'
+    )
   );
 }
 /** Native focus is authoritative for full-screen Spaces, including when AeroSpace is between views. */
@@ -256,17 +273,19 @@ export async function switchTrial(trial: Trial, action: string): Promise<boolean
   try {
     if ((await run('config', '--config-path')).trim() !== resolve('state/trial-aerospace.toml'))
       throw Error('Unexpected AeroSpace profile');
-    const [before, live, original] = await Promise.all([screens(), windows('--all'), focusWindow()]);
+    const [before, live] = await Promise.all([screens(), windows('--all')]);
     const rollback = before.filter((s) => s['workspace-is-visible']).map((s) => ['workspace', s.workspace]);
-    if (original) rollback.push(['focus', '--window-id', String(original['window-id'])]);
+
     const plan = workspacePlan(trial.layout, before, live, action);
+    if (!plan.steps.length) return plan.shop;
     if (plan.shop) await verifyBrowser(trial);
     try {
       for (const args of plan.steps) await run(...args);
       for (let attempt = 0; attempt < 8; attempt++) {
         await wait(150);
         const [selected, focused] = await Promise.all([selectedTrial(), focusWindow()]);
-        if (selected === plan.shop && focused?.['window-id'] === plan.focus) return plan.shop;
+        if (selected === plan.shop && (!plan.focus || focused?.['window-id'] === plan.focus))
+          return plan.shop;
       }
       throw Error('Focus not restored');
     } catch (error) {

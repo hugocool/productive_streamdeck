@@ -72,7 +72,7 @@ The default bottom row follows focus, keeping history and tab controls for brows
 
 1. With two windows of one app, Next app reports Only app. Next win twice should restore the starting window.
 2. With two apps visible, press Next app. Check the lit profile name before testing the local search. Check that Spotlight stays global.
-3. Park a different workspace. Check the active workspaces before and after cycling. Only windows on visible AeroSpace workspaces that macOS reports onscreen with at least 64 by 48 points of overlap qualify. Minimized windows and parked edge slivers stay out. Covered windows can qualify.
+3. Park a different workspace. Check the active workspaces before and after cycling. Only windows that macOS reports onscreen with at least 64 by 48 points of overlap qualify. Minimized windows and parked edge slivers stay out. Covered windows can qualify.
 4. Cycle during a layout transition. If the source or target changes between snapshots the key reports Failed. Confirm no task launched and no window was relocated or closed.
 
 ## Local Talk on the standalone controller
