@@ -25,7 +25,15 @@ struct TextTarget {
         let desktop = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(desktop, 0.15)
         AXUIElementSetMessagingTimeout(process, 0.25)
+        var firstField: AXUIElement?
+        var window: CFTypeRef?
+        AXUIElementCopyAttributeValue(process, kAXFocusedWindowAttribute as CFString, &window)
         for attempt in 0..<(prepare ? 10 : 1) {
+            if let window {
+                var current: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(process, kAXFocusedWindowAttribute as CFString, &current) == .success,
+                      let current, CFEqual(current, window) else { throw SpeechFailure.moved }
+            }
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
                 throw SpeechFailure.moved
             }
@@ -43,6 +51,13 @@ struct TextTarget {
                 guard status == .success || status == .attributeUnsupported || status == .noValue,
                       subrole as? String != (kAXSecureTextFieldSubrole as String),
                       !IsSecureEventInputEnabled() else { throw SpeechFailure.protected }
+                var role: CFTypeRef?
+                AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+                // A desktop wrapper can hide the real text control exposed by the app.
+                guard let role = role as? String,
+                      ["AXTextArea", "AXTextField", "AXComboBox"].contains(role) else { continue }
+                if let firstField, !CFEqual(firstField, element) { throw SpeechFailure.moved }
+                firstField = element
                 var editable = DarwinBoolean(false)
                 if AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &editable) == .success,
                    editable.boolValue {
@@ -65,7 +80,8 @@ struct TextTarget {
 
     /// Reject changes of application, field or secure-input state before insertion.
     func check() throws {
-        guard let current = try? Self.focused(), current.pid == pid, CFEqual(element, current.element),
+        let current = try Self.focused()
+        guard current.pid == pid, CFEqual(element, current.element),
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               !IsSecureEventInputEnabled() else { throw SpeechFailure.moved }
     }
@@ -125,9 +141,9 @@ func transcribe(_ locale: Locale, file: AVAudioFile?) async throws -> String {
     } else {
         engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: source) { buffer, _ in
             do { try feed(buffer, through: converter, into: inputs.continuation) }
-            catch { exit(2) }
+            catch { exit(14) }
         }
-        try engine.start()
+        do { try engine.start() } catch { throw SpeechFailure.audio }
         FileHandle.standardOutput.write(Data([1]))
         let command = await Task.detached { readLine() }.value
         engine.stop()
