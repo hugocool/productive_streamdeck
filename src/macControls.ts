@@ -119,7 +119,11 @@ export async function runControl(action: string, expectedApp: string, send = inv
     if (action === 'mute') return systemVolume();
     return media.control(action, expectedApp, send, systemVolume);
   }
-  await send(helper, [action, expectedApp]);
+  // Edge can ignore process-targeted synthetic key events even when macOS reports success.
+  const menu =
+    expectedApp === 'com.microsoft.edgemac' &&
+    ['back', 'forward', 'prevTab', 'nextTab', 'find'].includes(action);
+  await send(helper, menu ? [action, expectedApp, 'menu'] : [action, expectedApp]);
 }
 
 /** Read one snapshot on explicit picker entry. Never request tab URLs. */

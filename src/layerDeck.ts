@@ -1,4 +1,5 @@
 import { cycle } from './windowCycle';
+import { profileFor } from './appProfiles';
 import { Arrangements } from './arrangements';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -241,6 +242,12 @@ export class LayerDeck {
     if (process.env.DRY_RUN === '1' && key.action !== 'recall') return;
     // A quick modifier chord may precede the new image. Sensitive actions
     // always wait for the corresponding label to reach the device.
+    const edgeForward =
+      this.layers.momentary &&
+      key.action === 'forward' &&
+      key.token === 'com.microsoft.edgemac' &&
+      index === 10 &&
+      this.rendered[index] === JSON.stringify({ ...profileFor(key.token)?.home?.[0], token: key.token });
     const chord =
       this.layers.momentary &&
       [
@@ -256,7 +263,7 @@ export class LayerDeck {
         'nextWindow',
         'newTab'
       ].includes(key.action);
-    if (!chord && this.rendered[index] !== JSON.stringify(key)) return;
+    if (!chord && !edgeForward && this.rendered[index] !== JSON.stringify(key)) return;
     if (process.env.DECK_DIAGNOSTICS === '1') console.log('Deck press', index, key.action);
     if (key.action === 'dictate') {
       if (this.voice.state === 'unavailable') {

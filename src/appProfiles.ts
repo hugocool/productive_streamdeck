@@ -16,7 +16,15 @@ const history = [command('back', 'Back', 'back'), ...browser.slice(1)];
 const editor = [find, command('palette', 'Commands', 'commands'), ...tabs];
 const files = command('files', 'Files', 'work');
 const apps = new Map<string, Profile>([
-  ['com.microsoft.edgemac', { name: 'Edge', row: browser, home: history, extra: newTab }],
+  [
+    'com.microsoft.edgemac',
+    {
+      name: 'Edge',
+      row: [command('forward', 'Forward', 'forward'), find, ...tabs],
+      home: [command('back', 'Back', 'back'), find, ...tabs],
+      extra: newTab
+    }
+  ],
   ['com.google.Chrome', { name: 'Chrome', row: browser, home: history, extra: newTab }],
   ['com.apple.Safari', { name: 'Safari', row: browser, home: history, extra: newTab }],
   ['com.microsoft.VSCode', { name: 'VS Code', row: editor, extra: files }],

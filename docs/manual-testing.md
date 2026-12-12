@@ -72,7 +72,9 @@ Tap the bottom-right App key to latch or hold to borrow. Its active label names 
 | Next app | Step through distinct apps in the current arrangement. Return to the frontmost eligible window for each app. |
 | Next win | Step through individual eligible windows from left to right, then top to bottom, wrapping at the end. |
 
-The default bottom row follows focus, keeping history and tab controls for browsers. Inside App the bottom row starts with local search or commands. Try Search and Switch in Slack, Find and Commands in VS Code, or Find and Actions in Figma. The full table lives in src/appProfiles.ts. App shortcuts assume default bindings. Unknown apps and Bitwarden have no local actions. Bitwarden is excluded from cycle targets.
+The default bottom row follows focus. In a disposable Edge window, open two tabs and visit two distinct pages in the first. Tap Back to return to the first page. Hold App and press the same key to go Forward. Release App. Tap Next tab and Prev tab to visit the second tab and return. Find should focus the page search field. Repeat after changing apps and verify that stale key images cannot trigger Forward in another app.
+
+Try Search and Switch in Slack, Find and Commands in VS Code, or Find and Actions in Figma. The full table lives in src/appProfiles.ts. App shortcuts assume default bindings. Unknown apps and Bitwarden have no local actions. Bitwarden is excluded from cycle targets.
 
 1. With two windows of one app, Next app reports Only app. Next win twice should restore the starting window.
 2. With two apps visible, press Next app. Check the lit profile name before testing the local search. Check that Spotlight stays global.

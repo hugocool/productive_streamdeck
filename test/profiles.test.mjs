@@ -150,6 +150,20 @@ test('the default row follows focus, preserving Edge history and changing identi
   assert.equal(keyMap(home)[10].label, 'Back');
 });
 
+test('Edge puts Forward behind Back and keeps Find and adjacent tabs in place', () => {
+  const b = board('com.microsoft.edgemac');
+  const actions = () =>
+    keyMap(b)
+      .slice(10, 14)
+      .map((k) => k.action);
+  b.layers.layer = 'home';
+  assert.deepEqual(actions(), ['back', 'find', 'prevTab', 'nextTab']);
+  b.layers.layer = 'app';
+  assert.deepEqual(actions(), ['forward', 'find', 'prevTab', 'nextTab']);
+  assert.equal(keyMap(b)[1].action, 'search');
+  assert.equal(keyMap(b)[6].action, 'newTab');
+});
+
 test('fresh standalone installs acquire and release the cycle lock before any saved view', async () => {
   const { mkdtemp, readdir, rmdir } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');

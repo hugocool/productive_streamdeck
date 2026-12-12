@@ -115,6 +115,22 @@ test('Spotlight requires verified search focus and volume keeps its independent 
   }
 });
 
+test('Edge navigation uses only the native menu route and never retries a rejected action as a keystroke', async () => {
+  for (const action of ['back', 'forward', 'find', 'prevTab', 'nextTab']) {
+    const calls = [];
+    await assert.rejects(
+      runControl(action, 'com.microsoft.edgemac', async (_, args) => {
+        calls.push(args);
+        throw Error('Unavailable menu item');
+      })
+    );
+    assert.deepEqual(calls, [[action, 'com.microsoft.edgemac', 'menu']]);
+  }
+  await runControl('find', 'com.microsoft.VSCode', async (_, args) => {
+    assert.deepEqual(args, ['find', 'com.microsoft.VSCode']);
+  });
+});
+
 test('Spotlight and Find keep separate routes when a player exists', async () => {
   const calls = [];
   const send = async (file, args) => {
@@ -124,7 +140,7 @@ test('Spotlight and Find keep separate routes when a player exists', async () =>
   await runControl('find', 'com.microsoft.edgemac', send);
   await runControl('search', 'com.microsoft.edgemac', send);
   assert.deepEqual(calls, [
-    ['find', 'com.microsoft.edgemac'],
+    ['find', 'com.microsoft.edgemac', 'menu'],
     ['spotlight', '']
   ]);
 });

@@ -117,6 +117,67 @@ if args.count == 2, args[1] == "focused" {
     exit(0)
 }
 
+/// Read only accessibility identifiers, command equivalents and enabled state.
+func edgeAttribute(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(node, key as CFString, &value) == .success else { return nil }
+    return value
+}
+
+/// Browser menus may contain user history. Never read menu titles or URLs.
+func edgeChildren(_ node: AXUIElement) -> [AXUIElement] {
+    edgeAttribute(node, kAXChildrenAttribute) as? [AXUIElement] ?? []
+}
+
+/// Resolve the exact command equivalent, including the absence of Command for Control-Tab.
+func matchesEdgeCommand(_ item: AXUIElement, _ command: String) -> Bool {
+    guard let flags = edgeAttribute(item, "AXMenuItemCmdModifiers") as? Int else { return false }
+    let character = edgeAttribute(item, "AXMenuItemCmdChar") as? String
+    switch command {
+    case "prevTab", "nextTab":
+        // AX modifier bits: no Command (8), Control (4), optional Shift (1).
+        guard flags == (command == "prevTab" ? 13 : 12) else { return false }
+        return character == "\t" || edgeAttribute(item, "AXMenuItemCmdVirtualKey") as? Int == kVK_Tab
+    case "find": return flags == 0 && (character == "F" || character == "f")
+    case "back": return flags == 0 && character == "["
+    case "forward": return flags == 0 && character == "]"
+    default: return false
+    }
+}
+
+/// A shortcut must be unique and enabled in the same foreground process and window at dispatch.
+func pressEdgeCommand(_ command: String, _ app: NSRunningApplication) -> Bool {
+    guard app.bundleIdentifier == "com.microsoft.edgemac", app.isActive, AXIsProcessTrusted() else { return false }
+    let owner = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(owner, 0.3)
+    guard let window = edgeAttribute(owner, kAXFocusedWindowAttribute),
+          let bar = edgeAttribute(owner, kAXMenuBarAttribute),
+          CFGetTypeID(bar) == AXUIElementGetTypeID() else { return false }
+    var matches: [AXUIElement] = []
+    func scan(_ menu: AXUIElement, nested: Bool) {
+        for item in edgeChildren(menu) {
+            if matchesEdgeCommand(item, command), edgeAttribute(item, kAXEnabledAttribute) as? Bool == true {
+                matches.append(item)
+            }
+            if !nested && command == "find" {
+                for child in edgeChildren(item) { scan(child, nested: true) }
+            }
+        }
+    }
+    for group in edgeChildren(bar as! AXUIElement) {
+        for menu in edgeChildren(group) { scan(menu, nested: false) }
+    }
+    guard matches.count == 1, let latest = edgeAttribute(owner, kAXFocusedWindowAttribute),
+          CFEqual(window, latest), app.isActive,
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return false }
+    return AXUIElementPerformAction(matches[0], kAXPressAction as CFString) == .success
+}
+
+if args.count == 4, args[3] == "menu" {
+    guard let app = front, app.bundleIdentifier == args[2], pressEdgeCommand(args[1], app) else { exit(8) }
+    exit(0)
+}
+
 guard args.count == 3 else { exit(1) }
 let action = args[1]
 let expected = args[2]

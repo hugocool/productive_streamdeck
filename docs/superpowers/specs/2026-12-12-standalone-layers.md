@@ -23,3 +23,7 @@ This supersedes the requirement for AeroSpace workspace membership during ordina
 ## Pin availability
 
 Only usable arrangements belong on shortcut keys. Confirmed loss of a required workspace, enrolled window or exclusive browser membership removes the affected shortcut without changing other slots. The saved arrangement stays in Library for explicit re-pinning. A temporary service failure hides the shortcut until revalidation. No pin is mandatory. Checking whether a destination can be recalled must never execute the planned switch.
+
+## Edge navigation
+
+For Edge this supersedes the lower-left search position. Back occupies the lower-left key. App puts Forward in that same position. Find, Prev tab and Next tab keep their positions on both rows. Dispatch these five actions through the active Edge process and check the focused window again before pressing a unique enabled menu command. Never activate Edge to make a key work. Workspace recall remains a separate explicit action.

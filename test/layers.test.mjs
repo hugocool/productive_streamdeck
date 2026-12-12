@@ -66,7 +66,7 @@ test('home, borrowed controls and picker occupy 15 keys with predictable positio
   assert.equal(home.length, 15);
   assert.deepEqual(
     home.slice(10).map((k) => k?.action),
-    ['back', 'forward', 'prevTab', 'nextTab', 'app']
+    ['back', 'find', 'prevTab', 'nextTab', 'app']
   );
   assert.equal(home[1].action, 'search');
   state.layers.down(4, 0);
@@ -114,13 +114,27 @@ test('USB chords resolve modifiers before actions and stale app keys are inert',
     await Promise.resolve();
     assert.equal(deck.layers.layer, 'home');
     await new Promise((resolve) => setImmediate(resolve));
-    device.emit('down', 10);
+    device.emit('down', 11);
     device.emit('down', 14);
     await Promise.resolve();
     assert.deepEqual(actions, ['tabs', 'find']);
+    device.emit('up', 11);
+    device.emit('up', 14);
+    await new Promise((resolve) => setImmediate(resolve));
+    device.emit('down', 14);
+    device.emit('down', 10);
+    await Promise.resolve();
+    assert.deepEqual(actions, ['tabs', 'find', 'forward']);
     device.emit('up', 10);
     device.emit('up', 14);
     await Promise.resolve();
+    deck.app = 'com.google.Chrome';
+    device.emit('down', 14);
+    device.emit('down', 11);
+    await Promise.resolve();
+    assert.deepEqual(actions, ['tabs', 'find', 'forward']);
+    device.emit('up', 11);
+    device.emit('up', 14);
   } finally {
     deck.close();
   }
@@ -214,7 +228,8 @@ test('trial keys replace offline actions only for an explicitly configured trial
   deck.views.slots = [{ name: 'Private' }];
   assert.equal(keyMap(deck)[5].action, 'error');
   deck.layers.down(14, 0);
-  assert.equal(keyMap(deck)[10].action, 'find');
+  assert.equal(keyMap(deck)[10].action, 'forward');
+  assert.equal(keyMap(deck)[11].action, 'find');
 });
 
 test('rapid audio keys run in order even during a workspace switch and report the system level', async () => {
