@@ -31,6 +31,7 @@ export class Dictation {
   private setState(state: DictationState): void {
     if (state !== 'recording') this.listening = false;
     this.phase = state;
+    if (process.env.DECK_TALK_DIAGNOSTICS === '1') console.log('Talk', state, this.failure ?? '');
     this.onChange();
   }
 
@@ -66,6 +67,7 @@ export class Dictation {
     child.stdout.once('data', () => {
       if (this.session !== child || this.phase !== 'recording') return;
       this.listening = true;
+      if (process.env.DECK_TALK_DIAGNOSTICS === '1') console.log('Talk mic ready');
       this.onChange();
     });
     child.once('error', () => finish('error'));
@@ -73,7 +75,8 @@ export class Dictation {
       child.kill();
       finish('error');
     });
-    child.once('close', (code) => {
+    child.once('close', (code, signal) => {
+      if (process.env.DECK_TALK_DIAGNOSTICS === '1') console.log('Talk exit', code, signal);
       if (this.session !== child) return;
       const reasons: Record<number, string> = {
         10: 'No field',

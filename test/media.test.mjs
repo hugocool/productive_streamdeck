@@ -12,7 +12,7 @@ test('Spotify plus video uses focus, then last controlled, then system player', 
   assert.equal(selectPlayer(rows, 'editor', spotify, edge).id, spotify.id);
   assert.equal(selectPlayer(rows, 'editor', undefined, edge).id, edge.id);
   assert.equal(selectPlayer([idle, spotify], edge.id, undefined, idle).id, spotify.id);
-  assert.equal(selectPlayer([idle, spotify], edge.id, idle, idle).id, edge.id);
+  assert.equal(selectPlayer([idle, spotify], edge.id, idle, idle, idle).id, edge.id);
   assert.equal(selectPlayer([idle, spotify], 'editor', idle, idle).id, spotify.id);
   assert.equal(selectPlayer([], edge.id, edge, undefined), undefined);
 });
@@ -66,4 +66,42 @@ test('YouTube pause, Mac volume, resume and explicit Spotify focus follow the sa
   await m.control('play', edge.id, send, mac);
   await m.control('play', spotify.id, send, mac);
   assert.deepEqual(calls, ['browser', 'Mac', 'browser', spotify.id]);
+});
+
+test('leaving a paused browser clears its resume priority and cancels in-flight media discovery', async () => {
+  const { MediaRouter } = await import('../dist/media.js');
+  const m = new MediaRouter();
+  let playing = true;
+  const calls = [];
+  const send = async (path, args) => {
+    if (args[0] === 'get') {
+      const session = {
+        processIdentifier: 51,
+        bundleIdentifier: edge.id,
+        playing,
+        supportedCommands: [{ enabled: true, id: 2 }]
+      };
+      return JSON.stringify(args.length === 3 ? session : [session]);
+    }
+    if (args[0] === '-l' && args.length === 3) return JSON.stringify([spotify]);
+    if (args[0] === 'toggle-play-pause') {
+      playing = false;
+      calls.push('browser');
+      return '';
+    }
+    calls.push(args[3]);
+    return '18%';
+  };
+  const mac = async () => {
+    calls.push('Mac');
+    return '24%';
+  };
+  await m.control('play', edge.id, send, mac);
+  m.focusChanged();
+  m.focusChanged();
+  await m.control('volDown', edge.id, send, mac);
+  const pending = m.control('nextTrack', edge.id, send, mac);
+  m.focusChanged();
+  await assert.rejects(pending);
+  assert.deepEqual(calls, ['browser', spotify.id]);
 });

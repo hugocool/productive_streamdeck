@@ -309,3 +309,31 @@ test('trial dry run stops before any file or AeroSpace mutation', async () => {
     else process.env.DRY_RUN = previous;
   }
 });
+
+test('a queued media command cannot migrate to a newly focused player', async () => {
+  const { createRequire } = await import('node:module');
+  const controls = createRequire(import.meta.url)('../dist/macControls.js');
+  const { keyMap } = await import('../dist/keyMap.js');
+  const { LayerDeck } = await import('../dist/layerDeck.js');
+  const { EventEmitter } = await import('node:events');
+  const deck = new LayerDeck(new EventEmitter(), () => assert.fail('Disconnect'));
+  const original = controls.runControl;
+  const calls = [];
+  try {
+    controls.runControl = async (action, app) => {
+      calls.push([action, app]);
+    };
+    deck.app = 'com.microsoft.edgemac';
+    deck.rendered = keyMap(deck).map((k) => JSON.stringify(k));
+    deck.down(2);
+    deck.up(2);
+    controls.media.focusChanged();
+    deck.app = 'com.spotify.client';
+    await deck.audio;
+    assert.deepEqual(calls, []);
+    assert.equal(deck.errorKey, 2);
+  } finally {
+    controls.runControl = original;
+    deck.close();
+  }
+});

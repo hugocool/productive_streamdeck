@@ -33,12 +33,13 @@ export function selectPlayer(
   rows: Player[],
   front: string,
   last?: Player,
-  system?: Player
+  system?: Player,
+  paused?: Player
 ): Player | undefined {
   const live = rows.filter((r) => r.playing);
   const focused = live.find((r) => r.id === front);
   if (focused) return focused;
-  const resume = rows.find((r) => r.id === front && same(r, last) && last?.playing === false);
+  const resume = rows.find((r) => r.id === front && same(r, paused) && !r.playing);
   return (
     resume ??
     live.find((r) => same(r, last)) ??
@@ -77,7 +78,12 @@ async function nowPlaying(send: Send, app?: string): Promise<Player | undefined>
 }
 
 /** Resolve local and Connect sessions concurrently. Only the selected player identity and capabilities reach the controller. */
-export async function players(front: string, send: Send, last?: Player): Promise<Player | undefined> {
+export async function players(
+  front: string,
+  send: Send,
+  last?: Player,
+  paused?: Player
+): Promise<Player | undefined> {
   const ids = [...new Set([front, last?.id])].filter((id): id is string => !!id && !labels.has(id));
   const [system, direct, ...extras] = await Promise.all([
     nowPlaying(send),
@@ -86,7 +92,7 @@ export async function players(front: string, send: Send, last?: Player): Promise
   ]);
   const rows = [...direct];
   for (const row of [system, ...extras]) if (row && !rows.some((r) => same(r, row))) rows.push(row);
-  return selectPlayer(rows, front, last, system);
+  return selectPlayer(rows, front, last, system, paused);
 }
 
 /** Direct commands are PID guarded. System transport requires matching
@@ -121,6 +127,18 @@ export async function mediaAction(
 export class MediaRouter {
   private last?: Player;
   label?: string;
+  private paused?: Player;
+  private generation = 0;
+
+  /** A pause belongs only to the uninterrupted foreground session. */
+  focusChanged(): void {
+    this.generation++;
+    this.paused = undefined;
+  }
+
+  get revision(): number {
+    return this.generation;
+  }
 
   /** One queue in LayerDeck serializes discovery, control and feedback. */
   async control(
@@ -130,15 +148,29 @@ export class MediaRouter {
     systemVolume: () => Promise<string>
   ): Promise<string | void> {
     const volume = action === 'volDown' || action === 'volUp';
-    const target = await players(front, send, this.last);
+    const revision = this.generation;
+    const target = await players(front, send, this.last, this.paused);
+    if (revision !== this.generation) throw Error('Focus changed');
     if (!target && !volume) throw Error('No media session');
     let response: string | void;
     if (volume && (!target || !labels.has(target.id))) {
       response = 'Mac ' + (await systemVolume());
     } else {
-      response = await mediaAction(action, target!, () => nowPlaying(send), send);
+      response = await mediaAction(
+        action,
+        target!,
+        async () => {
+          const current = await nowPlaying(send);
+          return revision === this.generation ? current : undefined;
+        },
+        send
+      );
     }
-    this.last = target && { ...target, playing: action === 'play' ? !target.playing : target.playing };
+    if (action === 'play') {
+      this.paused =
+        target?.playing && target.id === front && this.generation === revision ? target : undefined;
+    } else if (target?.playing) this.paused = undefined;
+    this.last = target;
     this.label = target ? (labels.get(target.id) ?? sessionLabels.get(target.id) ?? 'Media') : 'Mac';
     return response;
   }

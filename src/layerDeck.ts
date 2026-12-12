@@ -68,6 +68,7 @@ export class LayerDeck {
     if (this.closed) return;
     this.stopWatching = watchFrontApp((id) => {
       if (id !== this.app) {
+        media.focusChanged();
         this.app = id;
         this.dismissPicker();
         this.repaint();
@@ -113,6 +114,8 @@ export class LayerDeck {
 
   /** The USB driver emits a single report in key-index order. */
   private input(index: number, down: boolean): void {
+    if (index === 0 && process.env.DECK_TALK_DIAGNOSTICS === '1')
+      console.log('Talk button', down ? 'down' : 'up', this.layers.layer, this.voice.state);
     this.inputs.push({ index, down });
     if (this.inputs.length > 1) return;
     queueMicrotask(() => {
@@ -243,9 +246,11 @@ export class LayerDeck {
       return;
     }
     if (['play', 'prevTrack', 'nextTrack', 'mute', 'volDown', 'volUp'].includes(key.action)) {
+      const origin = media.revision;
       this.audio = this.audio
         .then(async () => {
           if (this.closed) return;
+          if (origin !== media.revision && key.action !== 'mute') throw Error('Focus changed');
           const level = await runControl(key.action, this.app);
           if (this.closed) return;
           if (process.env.DECK_DIAGNOSTICS === '1') console.log('Audio complete', key.action, level ?? '');
